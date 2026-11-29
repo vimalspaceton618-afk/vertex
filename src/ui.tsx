@@ -113,16 +113,17 @@ function commandSuggestions(draft: string) {
 
 function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIndex, queuedQueries, width, height }: { attaching: boolean, input: string, cursor: number, isStreaming: boolean, selectedSuggestionIndex: number, queuedQueries: string[], width: number, height: number }) {
   const colors = useTerminalColors();
-  const previewBudget = Math.max(12, width - 4) * 3;
+  const editorLines = height < 19 ? 1 : height < 24 ? 2 : 3;
+  const previewBudget = Math.max(12, width - 4) * editorLines;
   const start = promptBoundary(input, Math.max(0, cursor - previewBudget));
   const beforeLines = input.slice(start, cursor).split('\n');
-  const beforeCursor = (start > 0 || beforeLines.length > 3 ? '…' : '') + beforeLines.slice(-3).join('\n');
+  const beforeCursor = (start > 0 || beforeLines.length > editorLines ? '…' : '') + beforeLines.slice(-editorLines).join('\n');
   const cursorEnd = nextGrapheme(input, cursor);
   const cursorText = input.slice(cursor, cursorEnd);
   const cursorChar = cursorText && cursorText !== '\n' ? cursorText : ' ';
   const end = promptBoundary(input, Math.min(input.length, cursorEnd + previewBudget));
   const afterLines = input.slice(cursorText === '\n' ? cursor : cursorEnd, end).split('\n');
-  const afterCursor = afterLines.slice(0, 3).join('\n') + (end < input.length || afterLines.length > 3 ? '…' : '');
+  const afterCursor = afterLines.slice(0, editorLines).join('\n') + (end < input.length || afterLines.length > editorLines ? '…' : '');
 
   const showSuggestions = !attaching && /^\/[^\s]*$/.test(input);
   const filteredCommands = commandSuggestions(input);
@@ -1236,7 +1237,11 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
   const diagnostics = lastStream ? projectConversation(lastStream.content, isStreaming).diagnostics : [];
   const detailRows = Math.max(1, Math.min(6, Math.floor(rows / 4)));
   const detailPreview = conversationTail(diagnostics.map(text => ({ kind: 'text', text })), layoutWidth, detailRows);
-  const previewRows = Math.max(1, Math.min(12, Math.floor(rows / 2)) - (showDetails ? detailRows : 0));
+  // Leave room for the editor, status and pet before allocating rows to a live reply.
+  const workRows = showPet && !confirmPrompt ? 6 : 2;
+  const editorRows = 6 + (input.includes('\n') ? (rows < 19 ? 2 : 4) : 0);
+  const detailsHeight = showDetails && !confirmPrompt ? detailPreview.length + 2 : 0;
+  const previewRows = Math.max(1, Math.min(12, rows - workRows - editorRows - detailsHeight));
 
   return (
     <Box flexDirection="column" width={layoutWidth}>
