@@ -26,6 +26,7 @@ VERTEX brings an interactive terminal UI, task orchestration across specialized 
 
 ## Contents
 
+- [Quick demo](#quick-demo)
 - [What VERTEX does](#what-vertex-does)
 - [Requirements](#requirements)
 - [Install](#install)
@@ -42,7 +43,11 @@ VERTEX brings an interactive terminal UI, task orchestration across specialized 
 
 ## Quick demo
 
-Want to see the workflow before installing? Here is a copy-ready example of the kind of interaction to try after launching VERTEX.
+![Vertex CLI walkthrough showing theme setup, the command palette, attachments, live research, approvals, and Markdown export](docs/vertex-cli-demo.gif)
+
+This 26-second walkthrough uses a local demo provider. It shows first-run setup, live research while you type a follow-up, tool approval, and Markdown export.
+
+Try the workflows below after launching Vertex.
 
 <details>
 <summary><strong>▶ Demo 1 — Inspect a codebase</strong></summary>
