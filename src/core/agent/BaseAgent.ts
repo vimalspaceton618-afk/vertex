@@ -3,6 +3,7 @@ import * as dotenv from 'dotenv';
 import { ToolRegistry } from '../../tools/registry.js';
 import { Message } from '../llm.js';
 import { getPluginManager } from '../../plugins/index.js';
+import { createPublicAnswer } from './public-answer.js';
 
 dotenv.config();
 
@@ -181,15 +182,16 @@ export function awaitWithAbort<T>(operation: PromiseLike<T> | T, signal?: AbortS
  * Consume an async tool stream without waiting indefinitely for its next item
  * after cancellation. The producer should also honor the provided signal.
  */
-export async function* iterateWithAbort<T>(
-    iterable: AsyncIterable<T>,
-    signal?: AbortSignal
-): AsyncGenerator<T> {
+export async function* iterateWithAbort<T, Result = unknown>(
+    iterable: AsyncIterable<T, Result>,
+    signal?: AbortSignal,
+    observe?: (chunk: T) => void
+): AsyncGenerator<T, Result | undefined> {
     const iterator = iterable[Symbol.asyncIterator]();
     let completed = false;
     try {
         while (!signal?.aborted) {
-            let result: IteratorResult<T>;
+            let result: IteratorResult<T, Result>;
             try {
                 result = await awaitWithAbort(iterator.next(), signal);
             } catch (error) {
@@ -198,8 +200,9 @@ export async function* iterateWithAbort<T>(
             }
             if (result.done) {
                 completed = true;
-                break;
+                return result.value;
             }
+            observe?.(result.value);
             yield result.value;
         }
     } finally {
@@ -207,21 +210,36 @@ export async function* iterateWithAbort<T>(
             void Promise.resolve(iterator.return()).catch(() => undefined);
         }
     }
+    return undefined;
 }
+
+async function* streamToolResult(
+    output: AsyncGenerator<string, string, unknown>, signal?: AbortSignal, preferReturn = false
+): AsyncGenerator<string, string> {
+    let progress = '';
+    const final = yield* iterateWithAbort(output, signal, chunk => { progress += chunk; });
+    return preferReturn && final !== undefined ? final : progress;
+}
+
+type AnswerOptions = {
+    // Collect a delegated answer while continuing to emit runtime progress.
+    onAnswer?: (text: string) => void;
+};
 
 export abstract class BaseAgent {
     protected history: Message[] = [];
     protected registry = new ToolRegistry();
     public name: string;
+    protected maxResearchRounds?: number;
     
-    constructor(name: string, systemPrompt: string) {
+    constructor(name: string, systemPrompt: string, registerPluginTools = true) {
         this.name = name;
         this.history.push({
             role: 'system',
             content: systemPrompt
         });
         this.setupTools();
-        getPluginManager().registerToolsForAgent(this.name, this.registry);
+        if (registerPluginTools) getPluginManager().registerToolsForAgent(this.name, this.registry);
     }
 
     protected abstract setupTools(): void;
@@ -234,7 +252,8 @@ export abstract class BaseAgent {
         }
     }
 
-    public async *run(input: string, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal): AsyncGenerator<string> {
+    public async *run(input: string, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal, options: AnswerOptions = {}): AsyncGenerator<string> {
+        const clock = new Intl.DateTimeFormat('en-CA', { dateStyle: 'full', timeStyle: 'long' });
         this.history.push({ role: 'user', content: input });
 
         let keepRunning = true;
@@ -243,7 +262,7 @@ export abstract class BaseAgent {
         const defaultIterations = isAutonomous ? 50 : 25;
         const defaultDurationMs = isAutonomous ? 30 * 60 * 1000 : 10 * 60 * 1000;
 
-        const maxIterations = Math.max(1, Math.min(Number(process.env.AUTO_LOOP_MAX_ITERATIONS || defaultIterations), 100));
+        const maxIterations = Math.max(1, Math.min(Number(process.env.AUTO_LOOP_MAX_ITERATIONS || defaultIterations), this.maxResearchRounds ?? 100));
         const maxDurationMs = Math.max(1000, Math.min(Number(process.env.AUTO_LOOP_MAX_DURATION_MS || defaultDurationMs), 60 * 60 * 1000));
         let iteration = 0;
         
@@ -290,7 +309,9 @@ export abstract class BaseAgent {
                             activeProviderLabel = `${candidate.provider}:${candidate.model}`;
                             stream = await client.chat.completions.create({
                                 model: candidate.model,
-                                messages: this.history as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+                                messages: this.history.map(message => message.role === 'system'
+                                    ? { ...message, content: `${message.content}\nCurrent host date and time: ${clock.format(new Date())}.` }
+                                    : message) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
                                 stream: true,
                                 max_tokens: process.env.MAX_TOKENS ? parseInt(process.env.MAX_TOKENS) : undefined,
                                 ...toolsConfig
@@ -311,13 +332,15 @@ export abstract class BaseAgent {
                     
                     if (retryAttempt === 0) yield `\n[${this.name} BRAIN ROUTE]: ${activeProviderLabel}\n`;
 
+                    const answer = createPublicAnswer();
                     for await (const chunk of stream) {
                         if (signal?.aborted) break;
                         const delta = chunk.choices[0]?.delta;
                         
                         if (delta?.content) {
-                            currentResponse += delta.content;
-                            yield delta.content;
+                            const visible = answer.push(delta.content);
+                            currentResponse += visible;
+                            if (!options.onAnswer && visible) yield visible;
                         }
                         
                         if (delta?.tool_calls) {
@@ -333,6 +356,11 @@ export abstract class BaseAgent {
                         }
                     }
 
+                    if (!signal?.aborted) {
+                        const tail = answer.finish();
+                        currentResponse += tail;
+                        if (!options.onAnswer && tail) yield tail;
+                    }
                     streamSuccess = true;
                 } catch (error: any) {
                     if (signal?.aborted) break;
@@ -383,9 +411,10 @@ export abstract class BaseAgent {
                             const executionResult = await awaitWithAbort<string | AsyncGenerator<string, string, unknown>>(tool.execute(args, requestConfirmation, signal), signal);
                             let resultStr = '';
                             if (executionResult && typeof (executionResult as any)[Symbol.asyncIterator] === 'function') {
-                                for await (const chunk of iterateWithAbort(executionResult as AsyncIterable<string>, signal)) {
-                                    resultStr += chunk;
-                                }
+                                const output = streamToolResult(executionResult as AsyncGenerator<string, string, unknown>, signal, toolName === 'delegate_task');
+                                let next = await output.next();
+                                while (!next.done) next = await output.next();
+                                resultStr = next.value;
                             } else {
                                 resultStr = executionResult as string;
                             }
@@ -402,7 +431,7 @@ export abstract class BaseAgent {
                         if (res.status === 'fulfilled') {
                             const { id, name, resultStr } = res.value;
                             this.history.push({ role: 'tool', tool_call_id: id, name, content: resultStr });
-                            yield `\n[${this.name} TOOL RESULT (${name})]: ${resultStr.substring(0, 100)}...\n`;
+                            if (!options.onAnswer) yield `\n[${this.name} TOOL RESULT (${name})]: ${resultStr.replace(/\s+/g, ' ').substring(0, 100)}...\n`;
                         }
                     }
                 } else {
@@ -410,7 +439,7 @@ export abstract class BaseAgent {
                     const toolName = toolCall.function.name;
                     const tool = this.registry.getTool(toolName);
                     
-                    yield `\n\n[${this.name} TOOL]: Executing ${toolName}...`;
+                    yield `\n\n[${this.name} TOOL]: Executing ${toolName}...\n`;
                     
                     let resultStr = "";
                     if (tool) {
@@ -419,10 +448,7 @@ export abstract class BaseAgent {
                             const executionResult = await awaitWithAbort<string | AsyncGenerator<string, string, unknown>>(tool.execute(args, requestConfirmation, signal), signal);
                             if (signal?.aborted) break;
                             if (executionResult && typeof (executionResult as any)[Symbol.asyncIterator] === 'function') {
-                                for await (const chunk of iterateWithAbort(executionResult as AsyncIterable<string>, signal)) {
-                                    yield chunk;
-                                    resultStr += chunk;
-                                }
+                                resultStr = yield* streamToolResult(executionResult as AsyncGenerator<string, string, unknown>, signal, toolName === 'delegate_task');
                             } else {
                                 resultStr = executionResult as string;
                             }
@@ -435,10 +461,11 @@ export abstract class BaseAgent {
                     }
                     
                     this.history.push({ role: 'tool', tool_call_id: toolCall.id, name: toolName, content: resultStr });
-                    yield `\n[${this.name} TOOL RESULT]: ${resultStr.substring(0, 100)}...\n`;
+                    if (!options.onAnswer) yield `\n[${this.name} TOOL RESULT]: ${resultStr.replace(/\s+/g, ' ').substring(0, 100)}...\n`;
                 }
             } else {
                 this.history.push({ role: 'assistant', content: currentResponse });
+                options.onAnswer?.(currentResponse);
                 keepRunning = false;
             }
         }

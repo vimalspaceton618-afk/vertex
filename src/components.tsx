@@ -29,8 +29,8 @@ export function VertexHeader({ width, short, model, cwd, avatar }: {
       {avatar && <Box marginRight={2}><WelcomePet /></Box>}
       <Box flexDirection="column" flexGrow={1} flexShrink={1}>
         <Text color={colors.accent} bold wrap="truncate-end">Welcome to VERTEX · {APP_VERSION_LABEL}</Text>
-        {width >= 30 && !short && <Text color={colors.muted} wrap="truncate-middle">{terminalMetadata(cwd)}</Text>}
         {width >= 30 && !short && <Text color={colors.muted} wrap="truncate-end">{model ? terminalMetadata(model) : 'Model not configured'}</Text>}
+        {width >= 30 && !short && <Text color={colors.muted} wrap="truncate-middle">{terminalMetadata(cwd)}</Text>}
         {width >= 50 && !short && <Text color={colors.muted}>Type /help to discover commands.</Text>}
       </Box>
     </Box>

@@ -23,6 +23,7 @@ export async function attachmentProvider(t) {
     const manager = body.tools.some(item => item.function.name === 'delegate_task');
     const latestPrompt = body.messages.findLast(message => message.role === 'user')?.content;
     const liveChat = latestPrompt?.startsWith('Show a live example');
+    const researchChat = latestPrompt?.includes('Check fixture news today');
     const approvalChat = latestPrompt?.includes('Review the two approval prompts');
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     function write(delta) {
@@ -32,6 +33,19 @@ export async function attachmentProvider(t) {
       write({ content: '## Live example\n**First chunk** arrived.\n' });
       await replyGate.promise;
       write({ content: '\x60\x60\x60ts\nconst message = "hello";\n\x60\x60\x60\nReply finished.' });
+    } else if (researchChat && manager && last.role === 'tool') {
+      write({ reasoning_content: 'PRIVATE_PROVIDER_FIELD' });
+      write({ content: '<th' });
+      write({ content: 'ink>PRIVATE_MANAGER_THOUGHT</think>' });
+      write({ content: '<tool_call><invoke name="browser_screenshot"><parameter name="filePath">stray.png</parameter></invoke></tool_call>' });
+      write({ content: 'One public news answer.' });
+    } else if (researchChat && manager) {
+      write({ tool_calls: [tool(0, 'delegate_task', { agentName: 'BrowserAgent', prompt: last.content })] });
+    } else if (researchChat && last.role === 'tool') {
+      write({ content: 'BROWSER_EVIDENCE_ONLY' });
+    } else if (researchChat) {
+      write({ content: 'BROWSER_PLANNING_ONLY' });
+      write({ tool_calls: [tool(0, 'browser_get_content', {})] });
     } else if (approvalChat && last.role === 'tool') {
       write({ content: manager ? 'Approval example finished.' : 'Both requests were reviewed.' });
     } else if (approvalChat && manager) {

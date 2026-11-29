@@ -28,6 +28,7 @@ async function loadSubagent(agentName: string): Promise<any | undefined> {
 }
 
 class DelegateTaskTool implements Tool {
+    constructor(private readonly publishResearch = false) {}
     name = "delegate_task";
     description = "Delegate a task to a specialized subagent with strict handoff context. The subagents available are: DeveloperAgent, ExploreAgent, PlanAgent, QualityAgent, DevOpsAgent, BrowserAgent, NetworkAgent, CyberAgent, NyxAgent. Use CyberAgent for: defensive security audits, sandbox execution, port scanning, DNS investigation, file integrity, secrets scanning, network auditing. Use NyxAgent for: offensive operations, Metasploit exploitation, advanced Nmap reconnaissance with NSE scripts, Burp Suite web application testing, CrackMapExec domain lateral movement and credential spraying, and Sliver C2 implant management.";
     schema = {
@@ -114,13 +115,20 @@ class DelegateTaskTool implements Tool {
 
         const agent = new AgentClass();
         yield `\n[ROUTING]: Handing off task to ${agentName}...\n`;
-        const stream = agent.run(handoffPrompt, requestConfirmation, signal);
-        
+        let finalResearch = '';
+        const research = agentName === 'BrowserAgent';
+        const stream = agent.run(handoffPrompt, requestConfirmation, signal, research ? {
+            onAnswer: (text: string) => { finalResearch = text; },
+        } : undefined);
         let subOutput = "";
         for await (const chunk of stream) {
             if (signal?.aborted) break;
             yield chunk;
-            subOutput += chunk;
+            if (!research) subOutput += chunk;
+        }
+        if (research) {
+            subOutput = finalResearch || 'Browser research ended without a verified answer.';
+            if (this.publishResearch && !signal?.aborted) yield subOutput;
         }
 
         SharedContext.appendAudit({
@@ -242,6 +250,8 @@ export class AgentManager extends BaseAgent {
             "AgentManager", 
             [
                 "You coordinate Vertex's specialist agents. Respect the user's requested scope and the tool approval policy.",
+                "For a news request use the supplied host date. Verify publication dates and cite the fetched source URLs. If no same-day coverage is verified, say so and label older items as background.",
+                "Use the browser once per research task and send one concise answer. Keep planning narration and tool syntax out of the answer.",
                 "Delegate local development to DeveloperAgent and public source research to BrowserAgent. Preserve user restrictions and exact paths.",
                 "For a single-file write, use requiresVerification=false and ask DeveloperAgent to write the document directly. Do not run a coding verification pass for a report.",
                 "If the destination is outside the workspace, explain the restriction. For a Markdown draft, return it in chat and explain the user-invoked save-markdown command, which supports an explicitly chosen local path.",
@@ -269,7 +279,7 @@ export class AgentManager extends BaseAgent {
         const directRoute = input.match(/^\[ROUTE_DIRECT:([A-Za-z0-9_]+)\]\s*([\s\S]*)$/);
         if (directRoute) {
             const [, agentName, prompt] = directRoute;
-            const tool = new DelegateTaskTool();
+            const tool = new DelegateTaskTool(true);
             yield* tool.execute({ agentName, prompt }, requestConfirmation, signal);
             return;
         }
