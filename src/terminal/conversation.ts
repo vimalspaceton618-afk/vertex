@@ -1,6 +1,12 @@
 import { stripVTControlCharacters } from 'node:util';
 import wrapAnsi from 'wrap-ansi';
 
+const browserLabels: Record<string, string> = {
+  browser_search: 'Searching the web',
+  browser_get_content: 'Reading source',
+  browser_navigate: 'Opening source',
+};
+
 export type ConversationLine = { kind: 'text' | 'code' | 'activity' | 'error'; text: string };
 
 export function safeTerminalText(value: string): string {
@@ -15,6 +21,8 @@ export function safeTerminalText(value: string): string {
 export function projectConversation(source: string, streaming = false) {
   const lines: ConversationLine[] = [];
   const diagnostics: string[] = [];
+  let lastActivity: ConversationLine | undefined;
+  let repetitions = 0;
   let fence: { marker: string; size: number } | undefined;
   const input = safeTerminalText(source).split('\n');
   for (let index = 0; index < input.length; index++) {
@@ -30,6 +38,7 @@ export function projectConversation(source: string, streaming = false) {
       continue;
     }
     if (delimiter) {
+      lastActivity = undefined;
       fence = { marker: delimiter[1][0], size: delimiter[1].length };
       const language = delimiter[2].trim();
       if (language) lines.push({ kind: 'activity', text: language });
@@ -49,18 +58,26 @@ export function projectConversation(source: string, streaming = false) {
       if (tool || parallel || handoff || retry) {
         diagnostics.push(text);
         if (tool?.[1] === 'delegate_task') continue;
-        const label = tool ? tool[1].replace(/_/g, ' ')
+        const label = tool ? (browserLabels[tool[1]] ?? tool[1].replace(/_/g, ' '))
           : parallel ? `${parallel[1]} tools running`
           : handoff ? `Using ${handoff[1].replace(/([a-z])([A-Z])/g, '$1 $2')}`
           : `Provider rate limit · retry in ${retry![1]}`;
-        lines.push({ kind: 'activity', text: label });
+        if (lastActivity && lastActivity.text.replace(/ · ×\d+$/, '') === label) {
+          lastActivity.text = `${label} · ×${++repetitions}`;
+        } else {
+          lastActivity = { kind: 'activity', text: label };
+          repetitions = 1;
+          lines.push(lastActivity);
+        }
         continue;
       }
       if (/^\[(?:\w+ SYSTEM ERROR|VERTEX ERROR|\w+ LOOP STOP)\]:/.test(text)) {
+        lastActivity = undefined;
         lines.push({ kind: 'error', text: text.replace(/^\[[^\]]+\]:\s*/, '') });
         continue;
       }
     }
+    if (text.trim()) lastActivity = undefined;
     if (!text.trim() && (!lines.length || lines[lines.length - 1].text === '')) continue;
     lines.push({ kind: 'text', text });
   }

@@ -255,6 +255,9 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
   const [queuedQueries, setQueuedQueries] = useState<string[]>(reset?.queuedQueries ?? []);
   const [confirmations, setConfirmations] = useState<ConfirmPrompt[]>([]);
   const confirmPrompt = confirmations[0];
+  const [approvalChoice, setApprovalChoice] = useState<{ id: number; approved: boolean }>();
+  const approvalSelection = approvalChoice?.id === confirmPrompt?.id ? approvalChoice?.approved ?? null : null;
+  const settledApproval = useRef<number | undefined>(undefined);
   const nextApprovalId = useRef(0);
 
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(0);
@@ -1078,7 +1081,23 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     }
 
     if (confirmPrompt) {
-        return;
+      // Route approval keys through the session's existing input listener.
+      // The dialog can become visible before a newly mounted hook subscribes.
+      if (settledApproval.current === confirmPrompt.id ||
+        key.eventType === 'repeat' || key.eventType === 'release') return;
+
+      if (key.escape || (key.return && approvalSelection !== null)) {
+        settledApproval.current = confirmPrompt.id;
+        confirmPrompt.resolve(!key.escape && approvalSelection === true);
+      } else {
+        const choice = char.toLowerCase();
+        if (choice === 'y' || choice === '1' || key.upArrow) {
+          setApprovalChoice({ id: confirmPrompt.id, approved: true });
+        } else if (choice === 'n' || choice === '2' || key.downArrow) {
+          setApprovalChoice({ id: confirmPrompt.id, approved: false });
+        }
+      }
+      return;
     }
 
     if (key.ctrl && char === 'o') {
@@ -1268,7 +1287,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
           key={confirmPrompt.id}
           command={confirmPrompt.message}
           pending={confirmations.length}
-          onResolve={confirmPrompt.resolve}
+          selection={approvalSelection}
         />
       ) : !themePicker && (
         <Box marginTop={1} alignItems="center">

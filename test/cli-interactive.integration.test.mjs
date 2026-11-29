@@ -275,13 +275,26 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
   await screenAfter('\r', 'Permission required · 2 pending');
   assert.ok(stdout.slice(beforeApproval).includes('echo approval-one'));
   assert.doesNotMatch(stdout.slice(beforeApproval), /\\u000a|\[DeveloperAgent PARALLEL TOOLS\]/);
-  await screenAfter('n', 'Deny (N)');
+  await screenAfter('n', '❯ 2. Deny (N)');
   await screenAfter('\r', 'echo approval-two');
-  await screenAfter('n', 'Deny (N)');
+  await screenAfter('n', '❯ 2. Deny (N)');
   await screenAfter('\r', 'Approval example finished.');
   const decisions = provider.requests.flatMap(body => body.messages.filter(message => message.role === 'tool'));
   assert.equal(decisions.filter(message => message.content.startsWith('[USER OVERRIDE]:')).length, 2);
   assert.doesNotMatch(stdout.slice(beforeApproval), /Action Rejected|Action Approved|TASK SUMMARY/);
+
+  const beforeResearch = stdout.length;
+  await screenAfter('Check fixture news today', 'Check fixture news today');
+  await screenAfter('\r', 'One public news answer.');
+  assert.match(stdout.slice(beforeResearch), /Using Browser Agent/);
+  assert.doesNotMatch(stdout.slice(beforeResearch), /PRIVATE_|BROWSER_EVIDENCE_ONLY|BROWSER_PLANNING_ONLY|<invoke|stray\.png/);
+  const browserCall = provider.requests.find(body => body.tools?.some(item => item.function.name === 'browser_get_content'));
+  assert.match(browserCall.messages[0].content, /Current host date and time:/);
+  assert.deepEqual(browserCall.tools.map(item => item.function.name).sort(), ['browser_get_content', 'browser_navigate', 'browser_search']);
+  assert.ok(provider.requests.some(body => body.messages.some(message =>
+    message.role === 'tool' && message.name === 'delegate_task' && message.content === 'Task finished. Subagent output: BROWSER_EVIDENCE_ONLY'
+  )), 'the coordinator should receive the final evidence without the browser trace');
+  assert.equal(fs.existsSync(path.join(cwd, 'stray.png')), false);
 
   await typeAndSubmit('/exit');
   assert.equal(await waitForExit(child), 0, stderr);
