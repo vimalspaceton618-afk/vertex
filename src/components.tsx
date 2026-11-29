@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { Box, Text, useInput } from 'ink';
+import React from 'react';
+import { Box, Text } from 'ink';
 import { icons, motion } from './terminal/theme.js';
 import { useTerminalColors } from './terminal/ThemeContext.js';
 import { WelcomePet } from './terminal/VertexPet.js';
@@ -161,28 +161,12 @@ export function formatApprovalAction(command: string): string {
   );
 }
 
-export function PermissionPrompt({ command, pending, onResolve }: {
+export function PermissionPrompt({ command, pending, selection }: {
   command: string;
   pending: number;
-  onResolve: (approved: boolean) => void;
+  selection: boolean | null;
 }) {
   const colors = useTerminalColors();
-  const [selection, setSelection] = useState<boolean | null>(null);
-  const resolved = useRef(false);
-
-  useInput((input, key) => {
-    if (resolved.current || key.eventType === 'repeat' || key.eventType === 'release') return;
-
-    if (key.escape || (key.return && selection !== null)) {
-      resolved.current = true;
-      onResolve(!key.escape && selection === true);
-      return;
-    }
-
-    const choice = input.toLowerCase();
-    if (choice === 'y' || choice === '1' || key.upArrow) setSelection(true);
-    if (choice === 'n' || choice === '2' || key.downArrow) setSelection(false);
-  });
 
   return (
     <Box flexDirection="column" marginTop={1}>

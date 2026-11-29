@@ -275,9 +275,9 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
   await screenAfter('\r', 'Permission required · 2 pending');
   assert.ok(stdout.slice(beforeApproval).includes('echo approval-one'));
   assert.doesNotMatch(stdout.slice(beforeApproval), /\\u000a|\[DeveloperAgent PARALLEL TOOLS\]/);
-  await screenAfter('n', 'Deny (N)');
+  await screenAfter('n', '❯ 2. Deny (N)');
   await screenAfter('\r', 'echo approval-two');
-  await screenAfter('n', 'Deny (N)');
+  await screenAfter('n', '❯ 2. Deny (N)');
   await screenAfter('\r', 'Approval example finished.');
   const decisions = provider.requests.flatMap(body => body.messages.filter(message => message.role === 'tool'));
   assert.equal(decisions.filter(message => message.content.startsWith('[USER OVERRIDE]:')).length, 2);
