@@ -20,7 +20,9 @@ function truncateOutput(text: string, limit: number): string {
 
 export class ShellTool extends Tool {
     name = "execute_command";
-    description = "Executes a terminal/shell command on the user's host machine.";
+    description = process.platform === 'win32'
+        ? "Run a Windows command using cmd.exe syntax. Use dedicated file tools for file operations."
+        : "Run a command using the host POSIX shell. Use dedicated file tools for file operations.";
     schema = {
         type: "object",
         properties: {

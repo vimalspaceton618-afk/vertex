@@ -206,6 +206,16 @@ From the workspace where you intend to use VERTEX:
 
 On first launch, VERTEX asks you to explicitly trust the current workspace. Grant access only to a directory you intend the agent to read or modify.
 
+## Save a Markdown draft
+
+Save an existing draft to a new file in an existing directory. This command takes an explicit destination, runs without a model or shell agent, and leaves existing files alone.
+
+```powershell
+vertex save-markdown "D:\Vertex-Audit-Report.md" --from ".\draft.md"
+```
+
+Omit `--from` to accept piped Markdown. In chat, the agent's file tools still use the trusted workspace and request approval.
+
 ## Review Git changes
 
 Run these commands from the repository root. The review is local and needs no provider key.

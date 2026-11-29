@@ -34,11 +34,12 @@ function cleanEnv(home) {
   return env;
 }
 
-function runCli(args, cwd, home) {
+function runCli(args, cwd, home, input) {
   return spawnSync(process.execPath, [cliPath, ...args], {
     cwd,
     env: cleanEnv(home),
     encoding: 'utf8',
+    input,
     timeout: 10_000,
     shell: false,
     windowsHide: true
@@ -103,4 +104,34 @@ test('no-argument launch remains wired to the interactive Ink UI', () => {
     /render\(<App reset=\{reset\}/.test(cliSource) && cliSource.includes('await instance.waitUntilExit();'),
     'the no-argument path must render the interactive UI and wait for exit'
   );
+});
+
+
+test('save-markdown creates exactly the explicitly chosen file outside the CLI working directory', () => {
+  const cwd = makeTempDir();
+  const home = makeTempDir();
+  const output = makeTempDir();
+  try {
+    const report = path.join(output, 'Vertex Audit Report.md');
+    const content = '# Audit report\n\nNo audit results collected.\n';
+    const first = runCli(['save-markdown', report], cwd, home, content);
+    assert.equal(first.error, undefined);
+    assert.equal(first.status, 0, first.stderr);
+    assert.match(first.stdout, /Saved Markdown to /);
+    assert.equal(fs.readFileSync(report, 'utf8'), content);
+    const second = runCli(['save-markdown', report], cwd, home, '# Replacement');
+    assert.equal(second.status, 1);
+    assert.match(second.stderr, /already exists/);
+    assert.equal(fs.readFileSync(report, 'utf8'), content);
+
+    const missingDirectory = path.join(output, 'missing');
+    const missing = runCli(['save-markdown', path.join(missingDirectory, 'report.md')], cwd, home, content);
+    assert.equal(missing.status, 1);
+    assert.equal(fs.existsSync(missingDirectory), false);
+    assert.deepEqual(fs.readdirSync(output), ['Vertex Audit Report.md']);
+    assert.deepEqual(fs.readdirSync(cwd), []);
+    assert.equal(fs.existsSync(path.join(home, '.vertexcli')), false);
+  } finally {
+    for (const directory of [cwd, home, output]) fs.rmSync(directory, { recursive: true, force: true });
+  }
 });

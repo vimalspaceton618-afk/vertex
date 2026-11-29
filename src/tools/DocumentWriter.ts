@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import puppeteer from 'puppeteer';
 import { Tool } from './Tool.js';
+import { resolveInsideWorkspace } from './PathSecurity.js';
 
 export class DocumentWriterTool extends Tool {
     name = "document_writer";
@@ -34,15 +35,33 @@ export class DocumentWriterTool extends Tool {
         required: ["format", "outputPath", "content"]
     };
 
-    async execute(args: any): Promise<string> {
+    async execute(args: { format: string; outputPath: string; title?: string; content: string; headerFooter?: boolean }, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal): Promise<string> {
         const { format, outputPath, title = "Document", content, headerFooter = true } = args;
-        const resolvedPath = path.resolve(process.cwd(), outputPath);
+        const lowerFormat = format.toLowerCase();
+        if (!['pdf', 'docx', 'html', 'md'].includes(lowerFormat)) {
+            return `Unsupported format: ${format}. Supported formats: pdf, docx, html, md.`;
+        }
+        const destination = lowerFormat === 'docx' && !outputPath.endsWith('.docx') ? `${outputPath}.docx` : outputPath;
+        let resolvedPath: string;
+        try {
+            resolvedPath = resolveInsideWorkspace(destination);
+        } catch (error) {
+            return `[DOCUMENT WRITE ERROR]: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        if (signal?.aborted || !await requestConfirmation(`Allow VERTEX to create or overwrite the document at ${resolvedPath}?`) || signal?.aborted) {
+            return "[OPERATION CANCELLED BY USER]";
+        }
+        try {
+            if (resolveInsideWorkspace(destination) !== resolvedPath) {
+                return "[DOCUMENT WRITE ERROR]: Destination changed after approval.";
+            }
+        } catch (error) {
+            return `[DOCUMENT WRITE ERROR]: ${error instanceof Error ? error.message : String(error)}`;
+        }
         const dir = path.dirname(resolvedPath);
         if (!fs.existsSync(dir)) {
             fs.mkdirSync(dir, { recursive: true });
         }
-
-        const lowerFormat = format.toLowerCase();
 
         if (lowerFormat === 'md') {
             const mdContent = title ? `# ${title}\n\n${content}` : content;
@@ -114,12 +133,12 @@ export class DocumentWriterTool extends Tool {
                 </body>
                 </html>
             `;
-            const docxPath = resolvedPath.endsWith('.docx') ? resolvedPath : `${resolvedPath}.docx`;
+            const docxPath = resolvedPath;
             fs.writeFileSync(docxPath, wordEnvelope, 'utf-8');
             return `Word document (.docx) generated successfully: ${docxPath}`;
         }
 
-        return `Unsupported format: ${format}. Supported formats: pdf, docx, html, md.`;
+        throw new Error('Document format was validated but no writer handled it.');
     }
 }
 

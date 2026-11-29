@@ -69,6 +69,32 @@ program.command('review')
     }
   });
 
+program.command('save-markdown')
+  .description('Save Markdown from a draft file or standard input without overwriting')
+  .argument('<destination>', 'Local .md path in an existing directory')
+  .option('--from <draft>', 'Read Markdown from this file instead of standard input')
+  .action(async (destination: string, commandOptions: { from?: string }) => {
+    commandHandled = true;
+    try {
+      const { saveNewMarkdown } = await import('./core/markdown-export.js');
+      let content: string;
+      if (commandOptions.from) {
+        const { readFile } = await import('node:fs/promises');
+        content = await readFile(commandOptions.from, 'utf8');
+      } else {
+        if (process.stdin.isTTY) throw new Error('Pass --from <draft> or pipe Markdown into the command.');
+        const chunks: Buffer[] = [];
+        for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+        content = Buffer.concat(chunks).toString('utf8');
+      }
+      const saved = await saveNewMarkdown(destination, content);
+      process.stdout.write(`Saved Markdown to ${saved}\n`);
+    } catch (error) {
+      process.stderr.write(`[MARKDOWN SAVE ERROR] ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    }
+  });
+
 program.command('init')
   .description('Create a private .env template in the current workspace without overwriting existing files')
   .action(() => {

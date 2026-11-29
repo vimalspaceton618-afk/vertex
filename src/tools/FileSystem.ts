@@ -37,30 +37,36 @@ export class ReadFileTool extends Tool {
 
 export class WriteFileTool extends Tool {
     name = "write_file";
-    description = "Create or overwrite a file with provided content.";
+    description = "Write one workspace file without a shell. Use overwrite=false for a new report.";
     schema = {
         type: "object",
         properties: {
             filePath: { type: "string", description: "Absolute or relative path to the file" },
-            content: { type: "string", description: "The content to write into the file" }
+            content: { type: "string", description: "The content to write into the file" },
+            overwrite: { type: "boolean", description: "Set false to create only and preserve any existing file. Defaults to true for edits." }
         },
         required: ["filePath", "content"],
         additionalProperties: false
     };
 
-    async execute(args: { filePath: string, content: string }, requestConfirmation: (msg: string) => Promise<boolean>): Promise<string> {
+    async execute(args: { filePath: string; content: string; overwrite?: boolean }, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal): Promise<string> {
         try {
             const resolvedPath = resolveInsideWorkspace(args.filePath);
-            const approved = await requestConfirmation(`Allow VERTEX to write to ${resolvedPath}?`);
-            if (!approved) return "[OPERATION CANCELLED BY USER]";
-            
-            // Ensure directory exists
-            await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
-            
-            await fs.writeFile(resolvedPath, args.content, 'utf-8');
+            const createOnly = args.overwrite === false;
+            const operation = createOnly ? 'create a new file at' : 'create or overwrite the file at';
+            if (signal?.aborted || !await requestConfirmation(`Allow VERTEX to ${operation} ${resolvedPath}?`) || signal?.aborted) {
+                return "[OPERATION CANCELLED BY USER]";
+            }
+            if (resolveInsideWorkspace(args.filePath) !== resolvedPath) {
+                return "[FILE WRITE ERROR]: Destination changed after approval.";
+            }
+            if (!createOnly) await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
+            await fs.writeFile(resolvedPath, args.content, {
+                encoding: 'utf8', flag: createOnly ? 'wx' : 'w'
+            });
             SharedContext.touchFile(resolvedPath);
             SharedContext.appendAudit({ event: "write_file", filePath: resolvedPath });
-            return `Successfully written to ${args.filePath}`;
+            return `Successfully written to ${resolvedPath}`;
         } catch (error: any) {
             return `[FILE WRITE ERROR]: ${error.message}`;
         }
