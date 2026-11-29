@@ -41,7 +41,8 @@
     "log-update": "^8.0.0",
     "openai": "^6.34.0",
     "puppeteer": "^25.15.0",
-    "react": "^19.2.5"
+    "react": "^19.2.5",
+    "wrap-ansi": "^10.0.0"
   },
   "devDependencies": {
     "@types/dockerode": "^4.0.1",

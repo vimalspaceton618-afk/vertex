@@ -255,6 +255,34 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
   assert.ok(tools.some(message => message.name === 'analyze_image' && message.content === 'Image fixture received'));
   assert.doesNotMatch(stdout, /TASK SUMMARY|Based on returned text/);
 
+  const beforeChat = stdout.length;
+  await screenAfter('Show a live example', 'Show a live example');
+  await screenAfter('\r', 'First chunk arrived.');
+  assert.doesNotMatch(stdout.slice(beforeChat), /BRAIN ROUTE|## Live example|\*\*First chunk|Reply finished/);
+  await screenAfter('draft during streaming', 'draft during streaming');
+  assert.doesNotMatch(stdout.slice(beforeChat), /Reply finished/);
+  const beforeFinish = stdout.length;
+  provider.finishChat();
+  await waitForOutput(child, () => stdout, 'Reply finished.', 8_000, beforeFinish, () => stderr);
+  await waitForOutput(child, () => stdout, 'draft during streaming', 8_000, beforeFinish, () => stderr);
+  assert.match(stdout.slice(beforeFinish), /const message = "hello";/);
+  await screenAfter('\x0f', '[AgentManager BRAIN ROUTE]');
+  await screenAfter('\x0f', 'draft during streaming');
+  await screenAfter('\x15', 'Enter send');
+
+  const beforeApproval = stdout.length;
+  await screenAfter('Review the two approval prompts', 'Review the two approval prompts');
+  await screenAfter('\r', 'Permission required · 2 pending');
+  assert.ok(stdout.slice(beforeApproval).includes('echo approval-one'));
+  assert.doesNotMatch(stdout.slice(beforeApproval), /\\u000a|\[DeveloperAgent PARALLEL TOOLS\]/);
+  await screenAfter('n', 'Deny (N)');
+  await screenAfter('\r', 'echo approval-two');
+  await screenAfter('n', 'Deny (N)');
+  await screenAfter('\r', 'Approval example finished.');
+  const decisions = provider.requests.flatMap(body => body.messages.filter(message => message.role === 'tool'));
+  assert.equal(decisions.filter(message => message.content.startsWith('[USER OVERRIDE]:')).length, 2);
+  assert.doesNotMatch(stdout.slice(beforeApproval), /Action Rejected|Action Approved|TASK SUMMARY/);
+
   await typeAndSubmit('/exit');
   assert.equal(await waitForExit(child), 0, stderr);
 });

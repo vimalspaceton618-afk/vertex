@@ -1,0 +1,58 @@
+import React, { memo } from 'react';
+import { Box, Text } from 'ink';
+import wrapAnsi from 'wrap-ansi';
+import { icons } from './theme.js';
+import { useTerminalColors } from './ThemeContext.js';
+import { conversationTail, projectConversation, safeTerminalText } from './conversation.js';
+
+const inlineMarkup = /(`[^`\r\n]+`|\*\*[^*\r\n]+\*\*)/g;
+
+export const ConversationMessage = memo(function ConversationMessage({ content, role, width, previewRows, streamed }: {
+  content: string;
+  role: 'user' | 'assistant';
+  width: number;
+  previewRows?: number;
+  streamed?: boolean;
+}) {
+  const colors = useTerminalColors();
+  if (!content) return null;
+  const prefix = role === 'user' ? icons.prompt : icons.waiting;
+  if (role === 'user' || !streamed) {
+    let display = safeTerminalText(content);
+    if (role === 'user') {
+      const rows = wrapAnsi(display, Math.max(1, width - 2), { hard: true, trim: false }).split('\n');
+      if (rows.length > 4) display = [...rows.slice(0, 3), '…'].join('\n');
+    }
+    return (
+      <Box marginTop={1} width={width}>
+        <Text color={colors.accent}>{prefix}{' '}</Text>
+        <Box flexShrink={1}><Text color={colors.text}>{display}</Text></Box>
+      </Box>
+    );
+  }
+
+  const { lines } = projectConversation(content, previewRows !== undefined);
+  const visible = previewRows === undefined ? lines : conversationTail(lines, width, previewRows);
+  if (!visible.length) return null;
+  return (
+    <Box marginTop={1} flexDirection="column" width={width}>
+      {visible.map(({ text, kind }, index) => (
+        <Box key={index}>
+          <Text color={kind === 'error' ? colors.error : colors.accent}>
+            {kind === 'activity' || kind === 'error' || index === 0 ? prefix : ' '}{' '}
+          </Text>
+          <Box flexShrink={1}>
+            {kind === 'text'
+              ? <Text color={colors.text} bold={/^#{1,6}\s/.test(text)}>{text.replace(/^#{1,6}\s/, '').split(inlineMarkup).map((part, i) => {
+                if (i % 2 === 0) return part;
+                return part.startsWith('`')
+                  ? <Text key={i} color={colors.accent}>{part.slice(1, -1)}</Text>
+                  : <Text key={i} bold>{part.slice(2, -2)}</Text>;
+              })}{text ? '' : ' '}</Text>
+              : <Text color={kind === 'activity' ? colors.muted : kind === 'error' ? colors.error : colors.accent}>{text || ' '}</Text>}
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  );
+});

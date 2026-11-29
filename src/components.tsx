@@ -55,26 +55,17 @@ export function TerminalStatus({ width, short, approval, running, mode, model }:
 
 export type TaskLifecycleStatus = 'starting' | 'running' | 'completed' | 'failed' | 'cancelled';
 
-export const AgentStatusMonitor: React.FC<{ message: string; status?: TaskLifecycleStatus }> = ({
-  message,
-  status = 'running'
-}) => {
+export function AgentStatusMonitor({ status }: { status: TaskLifecycleStatus }) {
   const colors = useTerminalColors();
   const active = status === 'starting' || status === 'running';
-  const color = status === 'completed' ? colors.success : status === 'failed' ? colors.error : status === 'cancelled' ? colors.warning : colors.accent;
-  const label = status === 'starting' ? 'STARTING' : status === 'running' ? 'RUNNING' : status === 'completed' ? 'COMPLETED' : status === 'failed' ? 'FAILED' : 'CANCELLED';
-
+  const color = active ? colors.accent : status === 'failed' ? colors.error : colors.warning;
+  const label = active ? 'Working' : status === 'failed' ? 'Failed' : 'Interrupted';
   return (
-    <Box marginY={1} paddingX={1} flexDirection="column">
-      <Box>
-        {active && motion ? <Text color={color}><Spinner type="dots" /> </Text> : <Text color={color} bold>{(status === 'completed' ? icons.success : status === 'failed' ? icons.error : icons.waiting) + ' '}</Text>}
-        <Text color={color} bold>{label}</Text>
-        <Text color={active ? color : colors.muted}> · {message}</Text>
-      </Box>
+    <Box marginRight={2}>
+      <Text color={color}>{active && motion ? <Spinner type="dots" /> : icons.waiting}{' '}{label}</Text>
     </Box>
   );
-};
-
+}
 
 export interface ToolExecutionCardProps {
   toolName: string;
@@ -170,8 +161,9 @@ export function formatApprovalAction(command: string): string {
   );
 }
 
-export function PermissionPrompt({ command, onResolve }: {
+export function PermissionPrompt({ command, pending, onResolve }: {
   command: string;
+  pending: number;
   onResolve: (approved: boolean) => void;
 }) {
   const colors = useTerminalColors();
@@ -193,9 +185,13 @@ export function PermissionPrompt({ command, onResolve }: {
   });
 
   return (
-    <Box flexDirection="column" marginY={1}>
-      <Text color={colors.warning} bold>Permission required</Text>
-      <Text>{formatApprovalAction(command)}</Text>
+    <Box flexDirection="column" marginTop={1}>
+      <Text color={colors.warning} bold>Permission required{pending > 1 ? ` · ${pending} pending` : ''}</Text>
+      <Box flexDirection="column" paddingLeft={2}>
+        {command.split('\n').map((line, index) => (
+          <Text key={index}>{formatApprovalAction(line) || ' '}</Text>
+        ))}
+      </Box>
       <Text color={selection === true ? colors.accent : colors.text}>
         {selection === true ? icons.prompt : ' '} 1. Allow once (Y)
       </Text>

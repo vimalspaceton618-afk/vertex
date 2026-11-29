@@ -49,10 +49,10 @@ def verify():
             resets = []
             for _ in range(2):
                 submit("whoami")
-                wait_for(lambda frame: "COMPLETED" in frame)
+                wait_for(lambda frame: "❯ whoami" in frame and "Enter send" in frame)
                 submit("/clear")
                 frame = wait_for(lambda f: f.count("Welcome to VERTEX") == 1
-                                 and "Enter send" in f and "/clear" not in f and "COMPLETED" not in f)
+                                 and "Enter send" in f and "/clear" not in f and "whoami" not in f)
                 assert frame.count("❯") == 1
                 assert "TASK SUMMARY" not in frame and "Output:" not in frame
                 resets.append(frame)
