@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Text, useApp, useInput, usePaste, useWindowSize, Static, type Key } from 'ink';
+import { ConversationMessage } from './terminal/ConversationMessage.js';
+import { conversationTail, projectConversation } from './terminal/conversation.js';
 import { createStreamPreview } from './terminal/stream-preview.js';
 import { nextGrapheme, normalizePaste, previousGrapheme, promptBoundary } from './terminal/prompt-text.js';
 import { icons, resolveTheme } from './terminal/theme.js';
@@ -22,7 +24,7 @@ import { VertexHeader, AgentStatusMonitor, PermissionPrompt, formatApprovalActio
 import { listWorkspaceSkills, readWorkspaceSkill } from './core/skills/SkillLoader.js';
 import { forceSafeMode, getAutonomyMode } from './core/policy/ModeControl.js';
 
-type HistoryMessage = { id: string; role: 'user' | 'assistant'; content: string };
+type HistoryMessage = { id: string; role: 'user' | 'assistant'; content: string; streamed?: boolean };
 const welcomeBlock = { id: 'welcome', role: 'welcome' } as const;
 
 type ConfirmPrompt = { id: number; message: string; resolve: (value: boolean) => void };
@@ -109,28 +111,6 @@ function commandSuggestions(draft: string) {
     : [];
 }
 
-function ActiveStreamView({ content, role }: { content: string; role: 'user' | 'assistant' }) {
-  const colors = useTerminalColors();
-  const MAX_STREAM_LINES = 15;
-  const lines = content.split('\n');
-  const isTruncated = lines.length > MAX_STREAM_LINES;
-  const visibleLines = isTruncated ? lines.slice(-MAX_STREAM_LINES) : lines;
-  const displayContent = visibleLines.join('\n');
-
-  return (
-    <Box marginY={1} flexDirection="column">
-      {isTruncated && (
-        <Text color={colors.muted} italic>
-          [... {lines.length - MAX_STREAM_LINES} lines active stream ... ]
-        </Text>
-      )}
-      <Text color={role === 'user' ? colors.accent : colors.text}>
-        {role === 'user' ? '> ' : ''}{displayContent}
-      </Text>
-    </Box>
-  );
-}
-
 function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIndex, queuedQueries, width, height }: { attaching: boolean, input: string, cursor: number, isStreaming: boolean, selectedSuggestionIndex: number, queuedQueries: string[], width: number, height: number }) {
   const colors = useTerminalColors();
   const previewBudget = Math.max(12, width - 4) * 3;
@@ -151,11 +131,11 @@ function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIn
 
   return (
     <Box flexDirection="column" width={width}>
-      {/* Input Prompt Area */}
-      <Box marginTop={1} paddingX={0}>
+      <Text color={colors.border}>{icons.separator.repeat(Math.max(1, width - 1))}</Text>
+      <Box>
         <Text bold color={isStreaming ? colors.warning : colors.text}>{attaching ? 'Files' : icons.prompt + ' '} </Text>
         {input.length > 0 ? (
-          <Box>
+          <Box flexShrink={1}>
             <Text>
               <Text>{beforeCursor}</Text>
               <Text inverse>{cursorChar}</Text>
@@ -169,23 +149,9 @@ function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIn
         )}
       </Box>
 
-      {/* Queued queries badge */}
-      {queuedQueries.length > 0 && (
-        <Box marginTop={0} flexDirection="column">
-          <Text color={colors.warning} bold>
-            [Queued in waiting ({queuedQueries.length})]:
-          </Text>
-          {queuedQueries.map((q, idx) => (
-            <Text key={`queued-${idx}-${q.slice(0, 10)}`} color={colors.muted}>
-              {"  "}{idx + 1}. {q.length > 110 ? `${q.slice(0, 107)}…` : q}
-            </Text>
-          ))}
-        </Box>
-      )}
-
       {/* Bottom Divider */}
       <Box marginTop={0}>
-        <Text color={colors.muted}>{icons.separator.repeat(Math.max(1, width - 1))}</Text>
+        <Text color={colors.border}>{icons.separator.repeat(Math.max(1, width - 1))}</Text>
       </Box>
 
       {/* Dynamic Suggestions or Help */}
@@ -193,7 +159,7 @@ function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIn
         {attaching ? (
           <Text color={colors.muted}>Drop or paste workspace paths · Quote spaces · Enter attach · Esc back</Text>
         ) : showSuggestions ? (
-          <Box flexDirection="column" borderStyle={icons.prompt === '>' ? 'classic' : 'round'} borderColor={colors.border} paddingX={width >= 30 ? 1 : 0}>
+          <Box flexDirection="column">
             <Text color={colors.muted} wrap="truncate-end">COMMAND PALETTE · ↑/↓ select · Tab complete</Text>
             {filteredCommands.length > 0 ? (
               filteredCommands.slice(firstVisible, firstVisible + menuRows).map((cmd, index) => {
@@ -216,9 +182,9 @@ function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIn
             )}
           </Box>
         ) : input.startsWith('?') ? (
-          <Text color={colors.accent}>KEYBOARD · Enter run · Tab/↑/↓ select command · ↑/↓ history · ←/→ edit · Ctrl+A/E start/end · Ctrl+U clear · Esc cancel/clear · Ctrl+C exit</Text>
+          <Text color={colors.accent}>Enter send · Tab attach · Ctrl+O activity · ↑/↓ history · Ctrl+C exit</Text>
         ) : isStreaming ? (
-          <Text color={colors.warning}>RUNNING · Esc cancels current task · Enter queues the next task · {queuedQueries.length} queued</Text>
+          <Text color={colors.warning}>Enter queues{queuedQueries.length > 0 ? ` · ${queuedQueries.length} queued` : ''}</Text>
         ) : (
           <Text color={colors.muted}>Enter send · Tab attach · / commands</Text>
         )}
@@ -284,11 +250,11 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
   const [history, setHistory] = useState<HistoryMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [taskStage, setTaskStage] = useState<TaskLifecycleStatus | 'idle'>('idle');
-  const [taskLabel, setTaskLabel] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
   const [queuedQueries, setQueuedQueries] = useState<string[]>(reset?.queuedQueries ?? []);
-  const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  const [confirmations, setConfirmations] = useState<ConfirmPrompt[]>([]);
+  const confirmPrompt = confirmations[0];
   const nextApprovalId = useRef(0);
-  const [autoApproveTools] = useState(false);
 
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(0);
 
@@ -300,16 +266,14 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     orchestratorRef.current = instance;
     return instance;
   };
-  const autoApproveToolsRef = useRef(false);
   const currentAbortController = useRef<AbortController | null>(null);
   const activeAssistantId = useRef<string | undefined>(undefined);
   const activePreview = useRef<ReturnType<typeof createStreamPreview> | undefined>(undefined);
 
-  useEffect(() => () => activePreview.current?.cancel(), []);
-
-  useEffect(() => {
-    autoApproveToolsRef.current = autoApproveTools;
-  }, [autoApproveTools]);
+  useEffect(() => () => {
+    activePreview.current?.cancel();
+    currentAbortController.current?.abort();
+  }, []);
 
   useEffect(() => {
     setSelectedSuggestionIndex(0);
@@ -330,14 +294,9 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     }
     activePreview.current?.flush();
     activePreview.current = undefined;
-    const assistantId = activeAssistantId.current;
-    if (assistantId) {
-      updateAssistant(assistantId, text => [text, '[CANCELLED: Task interrupted by user via Esc]'].filter(Boolean).join('\n'));
-    }
     activeAssistantId.current = undefined;
     setQueuedQueries([]);
     setTaskStage('cancelled');
-    setTaskLabel('Task cancelled by user');
     setIsStreaming(false);
   };
 
@@ -354,13 +313,13 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     setHistoryCursor(null);
   };
 
-  const appendTurn = (query: string, response = '') => {
+  const appendTurn = (query: string, response = '', streamed = false) => {
     const userMsgId = `user-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
     const assistantMsgId = `assistant-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
     setHistory((previous) => [
       ...previous,
       { id: userMsgId, role: 'user', content: query },
-      { id: assistantMsgId, role: 'assistant', content: response }
+      { id: assistantMsgId, role: 'assistant', content: response, streamed }
     ]);
     return assistantMsgId;
   };
@@ -378,28 +337,27 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     });
   };
 
-  const makeConfirm = () => (message: string) => {
-    if (autoApproveToolsRef.current) {
-      return Promise.resolve(true);
-    }
-    return new Promise<boolean>((resolve) => {
-      setConfirmPrompt({
-        id: ++nextApprovalId.current,
-        message,
-        resolve: (value) => {
-          resolve(value);
-        }
-      });
+  const requestConfirmation = (message: string, signal: AbortSignal): Promise<boolean> => {
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise<boolean>(resolve => {
+      const id = ++nextApprovalId.current;
+      const onAbort = () => finish(false);
+      const finish = (approved: boolean) => {
+        signal.removeEventListener('abort', onAbort);
+        setConfirmations(previous => previous.filter(item => item.id !== id));
+        resolve(approved && !signal.aborted);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      setConfirmations(previous => [...previous, { id, message, resolve: finish }]);
     });
   };
 
   const runDelegatedStream = async (query: string, routedPrompt = query, localOnly = false) => {
     const controller = new AbortController();
     currentAbortController.current = controller;
-    const assistantId = appendTurn(query);
+    const assistantId = appendTurn(query, '', true);
     activeAssistantId.current = assistantId;
     setPromptValue('');
-    setTaskLabel(query.length > 72 ? query.slice(0, 69) + '…' : query);
     setTaskStage('starting');
     setIsStreaming(true);
 
@@ -449,7 +407,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         const stream = orchestrator.delegateTask(routedPrompt, message => {
           if (controller.signal.aborted) return Promise.resolve(false);
           preview.flush();
-          return makeConfirm()(message);
+          return requestConfirmation(message, controller.signal);
         }, controller.signal);
         for await (const chunk of stream) {
           if (controller.signal.aborted) break;
@@ -464,14 +422,11 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     } catch (error: any) {
       if (currentAbortController.current === controller) {
         if (error.name === 'AbortError' || controller.signal.aborted) {
-          fullText += '\n[CANCELLED: Task interrupted by user via Esc]';
           setTaskStage('cancelled');
-          setTaskLabel('Task cancelled by user');
         } else {
           const message = error instanceof Error ? error.message : String(error);
           fullText = [fullText, `[VERTEX ERROR] ${message}`].filter(Boolean).join('\n');
           setTaskStage('failed');
-          setTaskLabel(message.length > 72 ? message.slice(0, 69) + '…' : message);
         }
       }
     } finally {
@@ -486,19 +441,18 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     }
   };
 
-  const runImmediateTask = (query: string, task: () => Promise<string>) => {
+  const runImmediateTask = (query: string, task: (signal: AbortSignal) => Promise<string>) => {
     const controller = new AbortController();
     currentAbortController.current = controller;
     setPromptValue('');
     const assistantId = appendTurn(query);
     activeAssistantId.current = assistantId;
-    setTaskLabel(query.length > 72 ? query.slice(0, 69) + '…' : query);
     setTaskStage('starting');
     setIsStreaming(true);
     void (async () => {
       try {
         setTaskStage('running');
-        const result = await task();
+        const result = await task(controller.signal);
         if (!controller.signal.aborted) {
           updateAssistant(assistantId, result);
           orchestratorRef.current?.recordTurn(query, result);
@@ -509,7 +463,6 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
           const message = error instanceof Error ? error.message : String(error);
           updateAssistant(assistantId, `[VERTEX ERROR] ${message}`);
           setTaskStage('failed');
-          setTaskLabel(message.length > 72 ? message.slice(0, 69) + '…' : message);
         }
       } finally {
         if (currentAbortController.current === controller) {
@@ -632,7 +585,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
 
     if (lowerQuery === '?' || lowerQuery === '/?') {
       setPromptValue('');
-      appendTurn(query, 'Shortcuts:\n? - Show shortcuts\n/ - List commands\nTab - Attach files or images while editing\nShift+Enter - Newline in supported terminals (or paste multiline text)\nCtrl+C - Exit\nUp/Down Arrow - Navigate history\nLeft/Right Arrow - Move cursor' + (showPet ? '\nCtrl+P - Play with the Vertex pet' : ''));
+      appendTurn(query, 'Shortcuts:\n? - Show shortcuts\n/ - List commands\nCtrl+O - Show or hide recent runtime details\nTab - Attach files or images while editing\nShift+Enter - Newline in supported terminals (or paste multiline text)\nCtrl+C - Exit\nUp/Down Arrow - Navigate history\nLeft/Right Arrow - Move cursor' + (showPet ? '\nCtrl+P - Play with the Vertex pet' : ''));
       return;
     }
 
@@ -997,7 +950,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         appendTurn(query, 'Usage: /safe-sandbox [--image alpine:latest|python:3.12-alpine|node:22-alpine] <command>');
         return;
       }
-      runImmediateTask(query, () => new SafetyResearchSandboxTool().execute({ command, image }, makeConfirm()));
+      runImmediateTask(query, signal => new SafetyResearchSandboxTool().execute({ command, image }, message => requestConfirmation(message, signal)));
       return;
     }
 
@@ -1127,6 +1080,11 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         return;
     }
 
+    if (key.ctrl && char === 'o') {
+      setShowDetails(previous => !previous);
+      return;
+    }
+
     if (showPet && key.ctrl && char === 'p') {
       setPetInteraction(previous => previous + 1);
       return;
@@ -1179,11 +1137,9 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     }
 
     if (key.escape) {
-      if (input.length > 0) {
-        setPromptValue('');
-      } else if (isStreaming) {
-        cancelCurrentTask();
-      }
+      if (showDetails) setShowDetails(false);
+      else if (isStreaming) cancelCurrentTask();
+      else if (input.length > 0) setPromptValue('');
       return;
     }
 
@@ -1274,7 +1230,13 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
 
   const activeIndex = isStreaming ? history.findIndex(message => message.id === activeAssistantId.current) : -1;
   const committed = activeIndex < 0 ? history : history.slice(0, activeIndex);
-  const active = activeIndex < 0 ? [] : history.slice(activeIndex);
+  const active = activeIndex < 0 ? undefined : history[activeIndex];
+  const latest = active ?? history.at(-1);
+  const lastStream = showDetails && latest?.streamed ? latest : undefined;
+  const diagnostics = lastStream ? projectConversation(lastStream.content, isStreaming).diagnostics : [];
+  const detailRows = Math.max(1, Math.min(6, Math.floor(rows / 4)));
+  const detailPreview = conversationTail(diagnostics.map(text => ({ kind: 'text', text })), layoutWidth, detailRows);
+  const previewRows = Math.max(1, Math.min(12, Math.floor(rows / 2)) - (showDetails ? detailRows : 0));
 
   return (
     <Box flexDirection="column" width={layoutWidth}>
@@ -1282,47 +1244,34 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         {(h) => h.role === 'welcome' ? (
           <VertexHeader key={h.id} width={layoutWidth} short={short} model={process.env.AI_MODEL} cwd={process.cwd()} avatar={showPet} />
         ) : (
-          <Box key={h.id} marginY={1} flexDirection="column">
-            <Text color={h.role === 'user' ? colors.accent : colors.text}>
-               {h.role === 'user' ? '> ' : ''}{h.content}
-            </Text>
-          </Box>
+          <ConversationMessage key={h.id} role={h.role} content={h.content} streamed={h.streamed} width={layoutWidth} />
         )}
       </Static>
-      {active.map(message => (
-        <ActiveStreamView key={message.id} content={message.content} role={message.role} />
-      ))}
-
-      {taskStage !== 'idle' && (
-        <AgentStatusMonitor
-          status={taskStage}
-          message={isStreaming
-            ? `${taskLabel}${queuedQueries.length > 0 ? ` · ${queuedQueries.length} queued` : ''} · Esc to cancel`
-            : taskLabel}
-        />
+      {active && (
+        <ConversationMessage role={active.role} content={active.content} streamed={active.streamed} width={layoutWidth} previewRows={previewRows} />
       )}
 
-      {confirmPrompt && (
+      {showDetails && !confirmPrompt && (
+        <Box flexDirection="column" marginTop={1} paddingLeft={2}>
+          <Text color={colors.accent}>Runtime details · Ctrl+O to close</Text>
+          <Text color={colors.muted}>{detailPreview.map(line => line.text).join('\n') || 'No runtime details for the latest turn.'}</Text>
+        </Box>
+      )}
+
+      {confirmPrompt ? (
         <PermissionPrompt
           key={confirmPrompt.id}
           command={confirmPrompt.message}
-          onResolve={approved => {
-            confirmPrompt.resolve(approved);
-            setHistory(previous => [
-              ...previous,
-              {
-                id: `prompt-result-${confirmPrompt.id}`,
-                role: 'assistant',
-                content: `${approved ? '✔' : '✖'} Action ${approved ? 'Approved' : 'Rejected'}: ${formatApprovalAction(confirmPrompt.message)}`
-              }
-            ]);
-            setConfirmPrompt(current => current?.id === confirmPrompt.id ? null : current);
-          }}
+          pending={confirmations.length}
+          onResolve={confirmPrompt.resolve}
         />
-      )}
-
-      {!themePicker && !confirmPrompt && showPet && (
-        <VertexPet working={isStreaming} interaction={petInteraction} celebrate={taskStage === 'completed'} />
+      ) : !themePicker && (
+        <Box marginTop={1} alignItems="center">
+          {taskStage !== 'idle' && taskStage !== 'completed' && <AgentStatusMonitor status={taskStage} />}
+          {showPet && (
+            <VertexPet working={isStreaming} interaction={petInteraction} celebrate={taskStage === 'completed'} />
+          )}
+        </Box>
       )}
 
       {themePicker === 'command' && !confirmPrompt && (
