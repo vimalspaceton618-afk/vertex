@@ -69,6 +69,15 @@ async function run() {
     assert.equal(await evaluate("document.querySelector('#window-preview-video').srcObject"), null,
       'A scripted click must not start capture.');
     const { x, y } = await evaluate(`(() => {
+      const requestCapture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getDisplayMedia = async constraints => {
+        try {
+          return await requestCapture(constraints);
+        } catch (error) {
+          window.fixtureCaptureError = error.name + ': ' + error.message;
+          throw error;
+        }
+      };
       const rect = document.getElementById('window-preview-start').getBoundingClientRect();
       return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
     })()`);
@@ -77,7 +86,9 @@ async function run() {
     }
     await waitFor(async () => {
       const label = await status();
-      if (/could not be captured|no video arrived/i.test(label)) throw new Error(label);
+      if (/could not be captured|no video arrived/i.test(label)) {
+        throw new Error((await evaluate('window.fixtureCaptureError')) || label);
+      }
       return label === 'Preview active';
     }, 'live video', 12_000);
 

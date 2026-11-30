@@ -15,6 +15,7 @@ app.whenReady().then(async () => {
   });
   await window.loadURL('data:text/html,' + encodeURIComponent(`
     <!doctype html>
+    <title>${title}</title>
     <style>
       body { background: #1f4db4; animation: cycle 2s steps(1) infinite; }
       @keyframes cycle { 50% { background: #dc531d; } }

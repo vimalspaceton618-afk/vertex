@@ -175,7 +175,7 @@ if (!ownsInstance) {
       if (typeof text !== 'string' || !text || text.length > 262144) {
         throw new Error('The handoff is empty or too large to copy.');
       }
-      clipboard.writeText(text);
+      return clipboard.writeText(text);
     });
     register('agent:test', async command => {
       if (!workspace) throw new Error('Open a repository first.');

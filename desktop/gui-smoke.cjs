@@ -87,7 +87,7 @@ const { execFileSync } = require('node:child_process');
   await click('test');
   assert.match(await evaluate("document.getElementById('test-output').textContent"), /"exitCode": 0/);
   await click('copy-handoff');
-  const handoff = clipboard.readText();
+  const handoff = await clipboard.readText();
   assert.match(handoff, /- math\.cjs/);
   assert.match(handoff, /Skipped \(approval cancelled\)/);
   assert.match(handoff, /Passed \(exit 0\)/);
