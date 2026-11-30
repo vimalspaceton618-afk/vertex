@@ -70,8 +70,8 @@ body{min-width:760px;background:radial-gradient(ellipse at 14% 46%,#342924 0,tra
 #discover:hover:not(:disabled){background:linear-gradient(135deg,#bd6e4d,#da9671)}
 #discover:disabled{opacity:.72}
 .ask-sparkle{font-size:32px;line-height:1;margin-right:9px;vertical-align:-2px}
-.inspector{min-width:0;margin-top:-211px;border-left:1px solid #67524b;padding-left:33px;min-height:536px}
-.inspector-title{color:#eee3dd;font-size:28px;line-height:1.4;font-weight:540;letter-spacing:-.4px;margin-bottom:30px}
+.inspector{display:block;position:static;top:auto;min-width:0;margin-top:-211px;border-left:1px solid #67524b;padding-left:33px;min-height:536px}
+.inspector-title{display:block;font-family:'Segoe UI',Inter,system-ui,sans-serif;color:#eee3dd;font-size:28px;line-height:1.4;font-weight:540;letter-spacing:-.4px;margin-bottom:30px}
 .starter-list{display:flex;flex-direction:column;gap:20px}
 .starter{min-height:103px;width:100%;display:flex;align-items:center;gap:28px;padding:16px 20px;text-align:left;border:1px solid #866a5f;border-radius:18px;background:rgba(69,54,48,.22);color:#f0e5df;font-size:22px;line-height:1.5}
 .starter:hover:not(:disabled){background:#49332c;border-color:#b9785c}
