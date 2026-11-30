@@ -26,14 +26,14 @@ body{min-width:760px;background:radial-gradient(ellipse at 14% 46%,#342924 0,tra
 .content-wrap{max-width:none;margin:0 auto}
 .topbar{display:none!important}
 .hero{display:none!important}
-.orbit-welcome{height:252px;display:flex;align-items:center;gap:18px;padding-top:27px;width:calc(100% - 445px)}
+.orbit-welcome{height:252px;display:flex;align-items:flex-end;gap:18px;padding-top:0;padding-bottom:7px;width:calc(100% - 445px)}
 .orbit-figure{position:relative;width:147px;height:158px;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent;flex:none;transition:transform .2s}
 .orbit-figure:hover:not(:disabled){background:transparent;border-color:transparent;transform:translateY(-3px)}
 .orbit-figure:focus-visible{outline:2px solid var(--accent);border-radius:18px}
 .orbit-robot{width:140px;height:153px;overflow:visible;filter:drop-shadow(0 16px 13px rgba(0,0,0,.26));animation:orbit-float 4.2s ease-in-out infinite}
 .orbit-working .orbit-robot{animation:orbit-float 1s ease-in-out infinite}
 @keyframes orbit-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-.orbit-copy h1{font-size:35px;font-weight:580;letter-spacing:-.9px;line-height:1.2}
+.orbit-copy{margin-bottom:20px}\n.orbit-copy h1{font-size:35px;font-weight:580;letter-spacing:-.9px;line-height:1.2}
 .orbit-copy p{font-size:23px;letter-spacing:-.3px;line-height:1.45;margin-top:4px;white-space:nowrap;color:#b8a49c}
 #orbit-tip{display:block;max-width:640px;color:#e2a581;font-size:12px;position:absolute;z-index:2;background:#3d2c27;padding:8px 11px;border-radius:8px;box-shadow:0 7px 25px #18111088}
 #orbit-tip[hidden]{display:none}
@@ -79,7 +79,7 @@ body{min-width:760px;background:radial-gradient(ellipse at 14% 46%,#342924 0,tra
 .starter-icon .nav-icon{width:33px;height:33px}
 .starter code{display:inline-block;background:#392b26;border:1px solid #735346;border-radius:8px;padding:0 8px;color:#e99469;font-size:.84em;white-space:nowrap}
 .starter-note{font-size:11px;color:#7f6d66;margin-top:28px}
-#feedback{min-height:0;padding:12px 0 0;font-size:12px;color:#bba397}
+#feedback{position:fixed;bottom:11px;left:65px;z-index:3;min-height:0;padding:0 7px;font-size:11px;max-width:60vw;color:#baa59c;background:rgba(35,29,28,.88);border-radius:6px;pointer-events:none}
 #recovery{margin-top:10px}
 .workflow-main > .card, .workflow-main > #results{display:none}
 [data-view="task"] .compose-card,[data-view="task"] #context-panel:not([hidden]),[data-view="task"] #patch-panel:not([hidden]){display:flex}
