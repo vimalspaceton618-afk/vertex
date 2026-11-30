@@ -9,9 +9,14 @@
   const refresh = document.querySelector('#window-preview-refresh');
   let sequence = 0;
   let stream;
+  let firstFrameTimer;
+  let firstFrameCallback;
 
   function stop() {
     sequence++;
+    clearTimeout(firstFrameTimer);
+    if (firstFrameCallback !== undefined) video.cancelVideoFrameCallback(firstFrameCallback);
+    firstFrameCallback = undefined;
     stream?.getTracks().forEach(track => track.stop());
     stream = undefined;
     video.srcObject = null;
@@ -63,6 +68,11 @@
     const id = source.value;
     source.disabled = start.disabled = refresh.disabled = true;
     status.textContent = 'Starting preview…';
+    firstFrameTimer = setTimeout(() => {
+      if (current !== sequence || !dialog.open) return;
+      stop();
+      void listWindows('No video arrived from the selected window. Restore it, then try again.');
+    }, 10_000);
     try {
       await api.select(id);
       if (current !== sequence || !dialog.open) return;
@@ -89,7 +99,11 @@
       video.srcObject = stream;
       video.hidden = false;
       close.textContent = 'Stop and close';
-      status.textContent = 'Preview active';
+      firstFrameCallback = video.requestVideoFrameCallback(() => {
+        firstFrameCallback = undefined;
+        clearTimeout(firstFrameTimer);
+        if (current === sequence && dialog.open) status.textContent = 'Preview active';
+      });
     } catch {
       if (current !== sequence || !dialog.open) return;
       stop();

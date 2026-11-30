@@ -25,8 +25,12 @@ From the repository root: `npm ci`, then copy `dist/workspace-review.cjs` to `de
 Dependency-free desktop regression checks:
 
 ```
-node --test desktop/provider.test.cjs desktop/deepseek.test.cjs desktop/workspace-edit.test.cjs desktop/workflow.test.cjs
+npm --prefix desktop test
 ```
+
+On Windows, choose **Computer Use**, select an application window, and start the preview. The status becomes **Preview active** once a frame arrives. Use **Stop and close** or Escape to end the session.
+
+The Windows desktop workflow also runs `npm --prefix desktop run test:window-preview`. This opens a synthetic app window, verifies that its changing pixels appear in the preview, and checks that stopping ends the video track.
 
 The regression fixture creates a Git repository with an implementation and a test, applies both edits, runs Node against the project test, and verifies the result. It also tests stale files, injected partial failures, concurrent edits, restart recovery, context validation, and nonzero command results. Provider tests use mocked responses; they do not establish live-model performance.
 

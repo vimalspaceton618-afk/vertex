@@ -8,6 +8,14 @@ on:
       - 'src/cli.tsx'
       - 'test/workspace-review.test.mjs'
       - '.github/workflows/desktop-preview.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'src/workspace-review.cts'
+      - 'src/cli.tsx'
+      - 'test/workspace-review.test.mjs'
+      - '.github/workflows/desktop-preview.yml'
 
 permissions:
   contents: read
@@ -31,15 +39,21 @@ jobs:
         working-directory: desktop
       - run: npm run test:gui
         working-directory: desktop
+      - name: Verify live window capture
+        run: npm run test:window-preview
+        working-directory: desktop
       - run: npm run make
+        if: github.event_name == 'push'
         working-directory: desktop
       - name: Create portable archive
+        if: github.event_name == 'push'
         run: |
           $appPath = 'desktop/out/Vertex-win32-x64'
           if (-not (Test-Path -LiteralPath "$appPath/Vertex.exe")) { throw 'Missing Vertex.exe' }
           if (-not (Get-ChildItem desktop/out/make -Recurse -Filter VertexSetup.exe)) { throw 'Missing VertexSetup.exe' }
           Compress-Archive -Path "$appPath/*" -DestinationPath 'desktop/out/Vertex-win-x64.zip'
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
         with:
           name: vertex-windows-preview
           path: |
