@@ -39,6 +39,14 @@ jobs:
         working-directory: desktop
       - run: npm run test:gui
         working-directory: desktop
+        env:
+          VERTEX_HOME_SCREENSHOT: ${{ runner.temp }}/Vertex-Orbit-Home.png
+      - name: Publish Orbit Studio home screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: vertex-orbit-studio-home
+          path: ${{ runner.temp }}/Vertex-Orbit-Home.png
+          if-no-files-found: error
       - name: Verify live window capture
         run: npm run test:window-preview
         working-directory: desktop
