@@ -42,7 +42,7 @@ jobs:
         env:
           VERTEX_HOME_SCREENSHOT: ${{ runner.temp }}/Vertex-Orbit-Home.png
       - name: Publish Orbit Studio home screenshot
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vertex-orbit-studio-home
           path: ${{ runner.temp }}/Vertex-Orbit-Home.png
@@ -67,7 +67,7 @@ jobs:
           }
           Write-Output "::endgroup::"
       - name: Publish Windows test snapshot
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vertex-windows-preview-gif
           path: ${{ runner.temp }}/Vertex-Windows-Preview.gif
@@ -82,7 +82,7 @@ jobs:
           if (-not (Test-Path -LiteralPath "$appPath/Vertex.exe")) { throw 'Missing Vertex.exe' }
           if (-not (Get-ChildItem desktop/out/make -Recurse -Filter VertexSetup.exe)) { throw 'Missing VertexSetup.exe' }
           Compress-Archive -Path "$appPath/*" -DestinationPath 'desktop/out/Vertex-win-x64.zip'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'
         with:
           name: vertex-windows-preview
