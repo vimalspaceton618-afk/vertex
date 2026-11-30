@@ -66,7 +66,8 @@ const { execFileSync } = require('node:child_process');
   await evaluate("document.getElementById('api-key').value='fixture-key'");
   await click('save-provider');
   assert.equal(await evaluate("document.getElementById('api-key').placeholder"),'Saved in Windows');
-  await click('open');
+  assert.equal(await evaluate("!document.getElementById('discover').disabled"), true);
+  await click('discover'); // Without a repository, Ask must open the folder picker.
   dialog.showOpenDialog = async () => ({canceled:false,filePaths:[path.join(root,'math.cjs')]});
   await click('open-file');
   assert.equal(await evaluate("document.getElementById('filename').textContent"), 'math.cjs',
