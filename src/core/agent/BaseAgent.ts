@@ -254,6 +254,8 @@ export abstract class BaseAgent {
 
     public async *run(input: string, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal, options: AnswerOptions = {}): AsyncGenerator<string> {
         const clock = new Intl.DateTimeFormat('en-CA', { dateStyle: 'full', timeStyle: 'long' });
+        const toolSchemas = this.registry.getToolsSchema();
+        const toolsConfig = toolSchemas.length ? { tools: toolSchemas as any } : {};
         this.history.push({ role: 'user', content: input });
 
         let keepRunning = true;
@@ -294,10 +296,6 @@ export abstract class BaseAgent {
             while (!streamSuccess && retryAttempt < MAX_RETRIES) {
                 if (signal?.aborted) break;
                 try {
-                    const toolsConfig = this.registry.getToolsSchema().length > 0 
-                      ? { tools: this.registry.getToolsSchema() as any } 
-                      : {};
-
                     const candidates = getBrainCandidates(this.name);
                     let stream: Awaited<ReturnType<OpenAI['chat']['completions']['create']>> | null = null;
                     const providerErrors: string[] = [];
@@ -393,6 +391,10 @@ export abstract class BaseAgent {
             if (!keepRunning) continue;
 
             const toolCallsArray = Object.values(currentToolCalls);
+            if (!toolSchemas.length && toolCallsArray.length > 0) {
+                yield `\n[${this.name} SYSTEM ERROR]: The model requested a tool during a tool-free task. No agent tools were run.\n`;
+                break;
+            }
             
             if (toolCallsArray.length > 0) {
                 this.history.push({ role: 'assistant', content: currentResponse || null, tool_calls: toolCallsArray });

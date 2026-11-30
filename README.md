@@ -245,6 +245,10 @@ In the VERTEX prompt:
 
 Use the findings to guide a manual review and remediation. Audit results are suggestions and should be verified before being treated as confirmed vulnerabilities.
 
+### Triage pasted incident evidence
+
+Paste a request beginning with `/triage` followed by your evidence. Vertex also recognizes the `SECURITY AGENT TEST — READ-ONLY INCIDENT TRIAGE` heading. Sentinel analyzes the current text using your configured model, with zero agent tools and without prior conversation or workspace memory. Paste relevant records directly into the prompt.
+
 ### Run a command in Docker
 
 ```text
@@ -282,6 +286,7 @@ The interactive prompt supports the following command families. Use `/help` in V
 | `/health`, `/doctor`, `/scope` | Inspect runtime status, environment diagnostics, and policy scope |
 | `/init`, `/mode` | Create a local configuration template or inspect/downgrade autonomy mode |
 | `/audit [path]` | Request a security audit of a path |
+| `/triage <evidence>` | Analyze pasted incident evidence with Sentinel and zero tools |
 | `/sandbox <command>`, `/safe-sandbox <command>` | Run a command using a Docker-backed sandbox workflow |
 | `/search <query>`, `/open <url>` | Search the web or inspect a URL |
 | `/summarize-url <url>`, `/screenshot-url <url>` | Summarize a page or save a screenshot |
