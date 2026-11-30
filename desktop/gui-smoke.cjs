@@ -43,6 +43,7 @@ const { execFileSync } = require('node:child_process');
   await evaluate("document.getElementById('nav-settings').click()");
   assert.equal(await evaluate("document.getElementById('settings').open"),true);
   await evaluate("document.getElementById('nav-task').click()");
+  await evaluate("document.getElementById('task').value='';document.getElementById('task').dispatchEvent(new Event('input',{bubbles:true}))");
   if (process.env.VERTEX_HOME_SCREENSHOT) await fs.writeFile(process.env.VERTEX_HOME_SCREENSHOT,(await win.webContents.capturePage()).toPNG());
   await evaluate("document.getElementById('task').value='/about';document.getElementById('task').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
   assert.equal(await evaluate("document.getElementById('info').open"),true);
