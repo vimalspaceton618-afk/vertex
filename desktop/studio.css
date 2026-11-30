@@ -12,7 +12,7 @@
 body{min-width:760px;background:radial-gradient(ellipse at 14% 46%,#342924 0,transparent 46%),radial-gradient(ellipse at 82% 69%,#2e2523 0,transparent 60%),#231d1c;}
 .app-shell{display:flex;flex-direction:column;min-height:100vh}
 .sidebar{display:none!important}
-.studio-nav{height:89px;min-height:89px;display:flex;align-items:center;gap:56px;padding:0 38px;border-bottom:1px solid #b87252;background:rgba(35,28,27,.92);-webkit-app-region:drag}
+.studio-nav{height:89px;min-height:89px;display:flex;align-items:center;gap:116px;padding:0 38px;border-bottom:1px solid #b87252;background:rgba(35,28,27,.92);-webkit-app-region:drag}
 .studio-brand{display:flex;gap:8px;align-items:center;white-space:nowrap;letter-spacing:-1.35px;font-size:31px;color:#f3eae5;line-height:1}
 .brand-chevron{display:inline-flex;align-items:center;margin-right:5px}
 .studio-brand-bold{font-weight:680}.studio-brand-light{font-weight:350}
