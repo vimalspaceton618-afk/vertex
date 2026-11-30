@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vertex — Engineering workspace</title>
+  <title>Vertex Studio — Orbit</title>
   <link rel="stylesheet" href="review.css">
   <link rel="stylesheet" href="studio.css">
   <script defer src="companion.js"></script>
@@ -14,6 +14,16 @@
 </head>
 <body>
 <div class="app-shell">
+<header class="studio-nav" aria-label="Vertex Studio navigation">
+  <div class="studio-brand"><span class="brand-chevron" aria-hidden="true"><svg viewBox="0 0 34 30" width="35" height="30"><path d="M2 4h9l9 13 6-8h7L20 28h-5Z" fill="url(#vertex-copper)"/><defs><linearGradient id="vertex-copper" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e4a47e"/><stop offset="1" stop-color="#af6245"/></linearGradient></defs></svg></span><span class="studio-brand-bold">Vertex</span><span class="studio-brand-light">Studio</span></div>
+  <nav class="studio-tabs" aria-label="Studio views">
+    <button type="button" id="nav-task" class="studio-tab active" data-view-target="task" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg><span>Task</span></button>
+    <button type="button" id="nav-review" class="studio-tab" data-view-target="review"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Review</span></button>
+    <button type="button" id="nav-tests" class="studio-tab" data-view-target="tests"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6L5 18a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3L14 9V3"/><path d="M8 16h8"/></svg><span>Tests</span></button>
+    <button type="button" id="nav-editor" class="studio-tab" data-view-target="editor"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"/></svg><span>Editor</span></button>
+    <button type="button" id="nav-settings" class="studio-tab" data-view-target="settings"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.6 2.3 2 .8 2.1-1.2 2.8 2.8-1.2 2.1.8 2L23 11v4l-2.3.6-.8 2 1.2 2.1-2.8 2.8-2.1-1.2-2 .8L14 23h-4l-.6-2.3-2-.8-2.1 1.2-2.8-2.8 1.2-2.1-.8-2L1 15v-4l2.3-.6.8-2L2.9 6.3l2.8-2.8 2.1 1.2 2-.8z" transform="translate(0,-1) scale(.96)"/></svg><span>Settings</span></button>
+  </nav><div class="studio-window-space" aria-hidden="true"></div>
+</header>
   <aside class="sidebar" aria-label="Vertex navigation">
     <div class="brand">
       <span class="logo" aria-hidden="true">V<span class="logo-point">.</span></span>
@@ -48,14 +58,17 @@
         </div>
       </header>
 
-      <section class="hero" aria-label="Vertex introduction">
-        <div class="hero-copy">
-          <span class="eyebrow"><span class="eyebrow-dot"></span> ENGINEERING, WITH INTENTION</span>
-          <h1>Make space for <em>better code.</em></h1>
-          <p>A focused place to understand a codebase, shape a change, and verify what ships.</p>
-        </div>
-        <div class="hero-mark" aria-hidden="true"><span>V</span><i>●</i></div>
-      </section>
+      <section class="orbit-welcome" aria-label="Orbit assistant"><button type="button" id="orbit-trigger" class="orbit-figure" aria-label="Ask Orbit for guidance"><svg class="orbit-robot" viewBox="0 0 150 165" role="img" aria-label="Orbit, the Vertex Studio assistant">
+<defs><radialGradient id="orbit-shell" cx="29%" cy="22%" r="86%"><stop stop-color="#ffb883"/><stop offset=".35" stop-color="#d9885b"/><stop offset=".72" stop-color="#9a5033"/><stop offset="1" stop-color="#482c29"/></radialGradient><linearGradient id="orbit-face" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#1b1314"/><stop offset=".62" stop-color="#27191b"/><stop offset="1" stop-color="#100d0d"/></linearGradient><radialGradient id="orbit-light"><stop stop-color="#fff5cf"/><stop offset=".35" stop-color="#f8b77e"/><stop offset="1" stop-color="#ba694d"/></radialGradient><filter id="orbit-glow"><feGaussianBlur stdDeviation="3"/></filter></defs>
+<ellipse cx="76" cy="158" rx="44" ry="6" fill="#0d0a09" opacity=".3"/>
+<g class="orbit-swing"><path d="M74 32V18" stroke="#d28a5d" stroke-width="5" stroke-linecap="round"/><circle cx="74" cy="12" r="9" fill="url(#orbit-shell)" stroke="#f6b68b" stroke-width="1.5"/>
+<path d="M49 108c-10 2-19 19-12 25 7 5 16-6 20-13M99 110c12 2 20 19 13 24-8 5-17-6-21-14" fill="url(#orbit-shell)" stroke="#693c30" stroke-width="2"/>
+<path d="M62 135c-11 11-12 22-4 25 11 3 18-11 18-20M85 136c8 12 9 23 19 20 9-3 4-18-6-25" fill="url(#orbit-shell)" stroke="#713c2c" stroke-width="2"/>
+<rect x="49" y="103" width="55" height="45" rx="24" fill="url(#orbit-shell)" stroke="#653b30" stroke-width="2"/><ellipse cx="65" cy="114" rx="19" ry="9" fill="#ffbf8b" opacity=".22"/>
+<rect x="19" y="65" width="22" height="36" rx="11" fill="url(#orbit-shell)" stroke="#62362b" stroke-width="2"/><rect x="112" y="65" width="22" height="36" rx="11" fill="url(#orbit-shell)" stroke="#62362b" stroke-width="2"/>
+<rect x="28" y="36" width="96" height="84" rx="39" fill="url(#orbit-shell)" stroke="#e7a67d" stroke-width="2.5"/><path d="M42 49c20-15 53-15 71 3" fill="none" stroke="#ffe5bb" stroke-opacity=".38" stroke-width="3" stroke-linecap="round"/>
+<rect x="40" y="54" width="72" height="51" rx="25" fill="url(#orbit-face)" stroke="#61382e" stroke-width="3"/><path d="M50 100c22 6 40 6 53-1" fill="none" stroke="#ffcc97" opacity=".35" stroke-width="2"/><rect x="62" y="72" width="7" height="17" rx="3.5" fill="url(#orbit-light)"/><rect x="88" y="72" width="7" height="17" rx="3.5" fill="url(#orbit-light)"/><g opacity=".28" filter="url(#orbit-glow)"><rect x="62" y="72" width="7" height="17" rx="3.5" fill="#ffc389"/><rect x="88" y="72" width="7" height="17" rx="3.5" fill="#ffc389"/></g>
+</g></svg></button><div class="orbit-copy"><h1>Orbit</h1><p>Ready to help you get work done in Vertex Studio.</p><output id="orbit-tip" role="status" aria-live="polite" hidden></output></div></section>
 
       <div class="rail" aria-label="Vertex companion">
         <div class="rail-heading"><span class="companion-led"></span> COMPANION <small>Along for the build</small></div>
@@ -71,6 +84,9 @@
       </div>
       <p id="feedback" class="feedback" role="status" aria-live="polite">Open a Git repository to start.</p>
 
+      <div class="studio-controls"><button id="folder-picker" type="button" class="studio-picker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z"/><path d="M3 8V4h7l2 2"/></svg><span id="selected-workspace">Select folder</span></button><label class="studio-picker mode-picker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/></svg><select id="execution-mode" aria-label="Execution mode"><option value="local">Local</option></select><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="chevron" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></label></div>
+      <section class="view-header" id="view-header" hidden><p id="view-kicker">VERTEX STUDIO</p><h1 id="view-title">Review</h1><p id="view-description"></p><button id="view-action" type="button" hidden></button></section>
+
       <div class="workflow-grid">
         <div class="workflow-main">
           <section class="card" id="editor-panel" hidden>
@@ -82,7 +98,7 @@
           <section class="card compose-card">
             <div class="section-title"><span class="step">01</span><div><h2>Describe the change</h2><p class="section-description">Start with the outcome, not just the implementation.</p></div></div>
             <label for="task">YOUR INSTRUCTION</label>
-            <textarea id="task" rows="4" maxlength="4000" placeholder="What should Vertex improve? Describe the expected behavior and how to verify it…"></textarea>
+            <textarea id="task" rows="6" maxlength="4000" placeholder="Describe a workspace task…"></textarea>
             <div class="composer-hint"><span>Use <kbd>/help</kbd> for commands</span><span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to discover context</span></div>
             <details id="settings">
               <summary><span class="summary-icon">◇</span> Model provider settings <span class="summary-note">Endpoint · Credentials · Model</span></summary>
@@ -94,7 +110,7 @@
               </div>
               <div class="settings-actions"><button id="save-provider">Save provider securely</button><button id="forget" class="quiet-button">Forget saved key</button></div>
             </details>
-            <div class="card-footer"><span class="muted"><span class="safety-dot"></span> No source is sent until you approve.</span><button id="discover" class="primary" disabled>Discover context <span aria-hidden="true">↗</span></button></div>
+            <div class="composer-toolbar"><button id="composer-attachment" type="button" aria-label="Attach an image" title="Attachments"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 16-6-6L5 20"/></svg></button><button id="composer-branch" type="button" aria-label="Refresh repository changes" title="Refresh Git changes"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="4" r="2"/><circle cx="6" cy="20" r="2"/><circle cx="18" cy="6" r="2"/><path d="M6 6v12M18 8a8 8 0 0 1-8 8H6"/></svg></button><button id="composer-more" type="button" aria-label="More tools" title="More tools"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="20" cy="12" r="1" fill="currentColor"/></svg></button><span class="composer-spacer"></span><button id="discover" class="primary" disabled><span class="ask-sparkle" aria-hidden="true">✧</span> Ask</button></div>
           </section>
 
           <section class="card" id="context-panel" hidden>
@@ -113,7 +129,7 @@
             <div class="card-footer"><span class="muted">Nothing is written until you approve.</span><button id="apply" class="primary">Apply reviewed patch</button></div>
           </section>
 
-          <section class="card">
+          <section class="card" id="test-panel">
             <div class="section-title"><span class="step">04</span><div><h2>Verify the result</h2><p class="section-description">Run the project test command with approval.</p></div></div>
             <label for="command">TEST COMMAND</label>
             <div class="command-row"><input id="command" placeholder="npm test" maxlength="2000" spellcheck="false"><button id="test" disabled>Run with approval ↗</button></div>
@@ -131,20 +147,11 @@
           <details id="results" class="card" hidden><summary>Workspace changes <span class="muted">Git status and diffs</span></summary><h3>Status</h3><pre id="status"></pre><h3>Staged</h3><pre id="staged"></pre><h3>Unstaged</h3><pre id="unstaged"></pre></details>
         </div>
 
-        <aside class="inspector" aria-label="Workspace guide">
-          <div class="inspector-card">
-            <div class="inspector-title"><span class="tiny-square"></span> THE VERTEX METHOD</div>
-            <h2>Think. Change.<br>Prove.</h2>
-            <p>Four deliberate steps, with the engineer always in control.</p>
-            <ol class="method-steps">
-              <li><span>01</span><div><strong>Define</strong><small>Give the agent a precise goal.</small></div></li>
-              <li><span>02</span><div><strong>Context</strong><small>Choose what it can read.</small></div></li>
-              <li><span>03</span><div><strong>Review</strong><small>See each edit before it lands.</small></div></li>
-              <li><span>04</span><div><strong>Verify</strong><small>Run the checks you trust.</small></div></li>
-            </ol>
-          </div>
-          <div class="inspector-footnote"><span class="trust-symbol">◎</span><strong>Designed for real work.</strong><p>Local files. Explicit approvals. Clear boundaries between suggestion and execution.</p></div>
-        </aside>
+        <aside class="inspector" aria-label="Draft starters"><div class="inspector-title">Draft starters</div><div class="starter-list">
+<button class="starter" type="button" data-starter="Create or update the VERTEX.md project guidance file with repository architecture, build commands, security boundaries, and developer workflows."><span class="starter-icon"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h8l5 5v15H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/><path d="M14 2v6h5"/></svg></span><span>Create or update my <code>VERTEX.md</code> file</span></button>
+<button class="starter" type="button" data-starter="Search the repository for TODO comments; identify an actionable one and fix it safely with relevant tests."><span class="starter-icon"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v13H9l-5 4z"/></svg></span><span>Search for a <code>TODO</code> comment and fix it</span></button>
+<button class="starter" type="button" data-starter="Review the repository test suite, find important coverage gaps, and recommend high-impact tests before making changes."><span class="starter-icon"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6L5 18a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3L14 9V3"/><path d="M8 16h8"/></svg></span><span>Recommend areas to improve our <code>tests</code></span></button>
+</div><p class="starter-note">Workspace changes require your approval.</p></aside>
       </div>
     </div>
   </main>

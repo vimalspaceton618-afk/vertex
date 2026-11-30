@@ -26,7 +26,8 @@ if (!ownsInstance) {
   app.whenReady().then(() => {
     const { reviewWorkspace } = require('./workspace-review.cjs');
     window = new BrowserWindow({
-      width: 1380, height: 900, minWidth: 900, minHeight: 650, backgroundColor: '#f4f6f1', autoHideMenuBar: true, title: 'Vertex',
+      width: 1534, height: 960, minWidth: 760, minHeight: 650, backgroundColor: '#231d1c', autoHideMenuBar: true, title: 'Vertex Studio',
+      titleBarStyle: 'hidden', titleBarOverlay: { color: '#231c1b', symbolColor: '#f4ece8', height: 88 },
       webPreferences: {
         preload: join(__dirname, 'preload.cjs'), contextIsolation: true,
         nodeIntegration: false, sandbox: true,

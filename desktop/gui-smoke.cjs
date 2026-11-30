@@ -33,6 +33,17 @@ const { execFileSync } = require('node:child_process');
   async function idle() { for(let i=0;i<200;i++){ if(await evaluate("!document.getElementById('open').disabled")) return; await wait(50); } throw new Error('UI operation timed out'); }
   async function click(id){ await evaluate(`document.getElementById('${id}').click()`); await idle(); }
   await idle();
+  assert.equal(await evaluate("document.documentElement.dataset.view"), 'task');
+  assert.equal(await evaluate("document.querySelectorAll('.studio-tab').length"), 5);
+  assert.equal(await evaluate("document.querySelectorAll('.starter').length"), 3);
+  await evaluate("document.querySelector('.starter').click()");
+  assert.match(await evaluate("document.getElementById('task').value"), /VERTEX\\.md/);
+  await evaluate("document.getElementById('nav-tests').click()");
+  assert.equal(await evaluate("document.documentElement.dataset.view"),'tests');
+  await evaluate("document.getElementById('nav-settings').click()");
+  assert.equal(await evaluate("document.getElementById('settings').open"),true);
+  await evaluate("document.getElementById('nav-task').click()");
+  if (process.env.VERTEX_HOME_SCREENSHOT) await fs.writeFile(process.env.VERTEX_HOME_SCREENSHOT,(await win.webContents.capturePage()).toPNG());
   await evaluate("document.getElementById('task').value='/about';document.getElementById('task').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
   assert.equal(await evaluate("document.getElementById('info').open"),true);
   await click('dismiss');
