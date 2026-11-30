@@ -16,3 +16,9 @@ contextBridge.exposeInMainWorld('vertexReview', {
   choose: () => ipcRenderer.invoke('review:choose'),
   refresh: () => ipcRenderer.invoke('review:refresh'),
 });
+
+contextBridge.exposeInMainWorld('vertexWindowPreview', {
+  list: () => ipcRenderer.invoke('window-preview:list'),
+  select: id => ipcRenderer.invoke('window-preview:select', id),
+  clear: () => ipcRenderer.invoke('window-preview:clear'),
+});

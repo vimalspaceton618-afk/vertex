@@ -171,3 +171,21 @@ dialog::backdrop { background: rgba(18,32,25,.66); }
 @media (max-width: 860px) { .app-shell { display: block; } .sidebar { position: static; height: auto; width: 100%; padding: 16px 20px; } .sidebar-intro, .sidebar-bottom { display: none; } .sidebar-section { margin-top: 13px; } .sidebar-actions { display: grid; grid-template-columns: repeat(4,1fr); gap: 4px; } .sidebar-actions .nav-label { grid-column: 1/-1; } .sidebar button.sidebar-action { font-size: 11px; justify-content: center; } .project-display { padding: 7px; } .workspace-area { padding: 0 19px 34px; } }
 @media (max-width: 620px) { .topbar { gap: 5px; } .breadcrumb { font-size: 9px; } .top-actions { gap: 3px; } .top-actions button { padding: 6px 8px; font-size: 10px; } .hero { padding: 26px 21px; } .hero-mark { display: none; } .hero h1 { font-size: 29px; } .rail-heading small { display: none; } .settings { grid-template-columns: 1fr; } .summary-note { display: none; } .card { padding: 19px 16px; } .card-footer { flex-wrap: wrap; } .card-footer button { width: 100%; } .command-row { display: block; } .command-row button { width: 100%; } .diff { grid-template-columns: 1fr; } .sidebar-actions { grid-template-columns: 1fr 1fr; } .inspector { display: block; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
+#window-preview {
+  box-sizing: border-box;
+  width: min(720px, calc(100vw - 4rem));
+}
+
+#window-preview-source {
+  width: 100%;
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  font: inherit;
+}
+
+#window-preview-video {
+  width: 100%;
+  max-height: 55vh;
+  object-fit: contain;
+  background: #111;
+}

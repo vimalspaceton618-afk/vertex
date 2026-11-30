@@ -1,6 +1,6 @@
 // Run with Electron from the repository root. Provider and native approvals are mocked;
 // the real renderer, preload IPC, Git, file writes, and project test command execute.
-const { app, BrowserWindow, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
@@ -16,6 +16,10 @@ const { execFileSync } = require('node:child_process');
   execFileSync('git',['init',root]); execFileSync('git',['-C',root,'add','.']);
   dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[root] });
   dialog.showMessageBox = async () => ({ response:1 });
+  desktopCapturer.getSources = async () => [
+    { id: 'window:111:0', name: 'Fixture editor' },
+    { id: 'screen:0:0', name: 'Entire Screen' },
+  ];
   require('./deepseek.cjs').proposeWorkspace = async input => {
     assert.equal(JSON.parse(input.context).length,2);
     return JSON.stringify({edits:[{path:'math.cjs',find:'a-b',replace:'a+b',summary:'Correct addition'},{path:'math.test.cjs',find:'(2,3),-1',replace:'(2,3),5',summary:'Verify correct addition'}]});
@@ -32,6 +36,17 @@ const { execFileSync } = require('node:child_process');
   await evaluate("document.getElementById('task').value='/about';document.getElementById('task').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
   assert.equal(await evaluate("document.getElementById('info').open"),true);
   await click('dismiss');
+  await click('computer-use');
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate("!document.getElementById('window-preview-refresh').disabled")) break;
+    await wait(20);
+  }
+  assert.equal(await evaluate("document.getElementById('window-preview').open"), true);
+  assert.deepEqual(await evaluate("Array.from(document.getElementById('window-preview-source').options, item => item.textContent)"),
+    ['Select a window', 'Fixture editor']);
+  assert.equal(await evaluate("document.getElementById('window-preview-start').disabled"), true);
+  await click('window-preview-close');
+  assert.equal(await evaluate("document.getElementById('window-preview').open"), false);
   await evaluate("document.getElementById('api-key').value='fixture-key'");
   await click('save-provider');
   assert.equal(await evaluate("document.getElementById('api-key').placeholder"),'Saved in Windows');

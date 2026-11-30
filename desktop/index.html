@@ -10,6 +10,7 @@
   <script defer src="companion.js"></script>
   <script defer src="review.js"></script>
   <script defer src="studio.js"></script>
+  <script defer src="window-preview.js"></script>
 </head>
 <body>
 <div class="app-shell">
@@ -30,6 +31,7 @@
       <div class="nav-label">WORKSPACE TOOLS</div>
       <button id="open-file" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">⌘</span> Source editor</button>
       <button id="providers" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">◇</span> Model provider</button>
+      <button id="computer-use" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">▣</span> Computer Use</button>
       <button id="commands" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">/</span> Slash commands</button>
       <button id="about" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">ⓘ</span> About Vertex</button>
     </nav>
@@ -149,5 +151,17 @@
 </div>
 
 <dialog id="info" aria-labelledby="info-title"><h2 id="info-title"></h2><p id="info-body"></p><div class="dialog-actions"><button id="dismiss" class="primary">Close</button></div></dialog>
+<dialog id="window-preview" aria-labelledby="window-preview-title">
+  <h2 id="window-preview-title">Computer Use</h2>
+  <label for="window-preview-source">Choose a window to preview</label>
+  <select id="window-preview-source" disabled></select>
+  <p id="window-preview-status" role="status"></p>
+  <video id="window-preview-video" autoplay muted playsinline hidden></video>
+  <div class="dialog-actions">
+    <button type="button" id="window-preview-refresh" disabled>Refresh windows</button>
+    <button type="button" id="window-preview-close">Close</button>
+    <button type="button" id="window-preview-start" class="primary" disabled>Start preview</button>
+  </div>
+</dialog>
 </body>
 </html>
