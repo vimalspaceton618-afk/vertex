@@ -20,16 +20,24 @@ export async function attachmentProvider(t) {
       return { index, id: 'call_' + index, type: 'function', function: { name, arguments: JSON.stringify(args) } };
     }
     const last = body.messages.at(-1);
-    const manager = body.tools.some(item => item.function.name === 'delegate_task');
+    const manager = body.tools?.some(item => item.function.name === 'delegate_task');
     const latestPrompt = body.messages.findLast(message => message.role === 'user')?.content;
     const liveChat = latestPrompt?.startsWith('Show a live example');
     const researchChat = latestPrompt?.includes('Check fixture news today');
     const approvalChat = latestPrompt?.includes('Review the two approval prompts');
+    const scopedTriage = body.messages[0].content.includes('You are Vertex Sentinel');
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     function write(delta) {
       res.write('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n');
     }
-    if (liveChat) {
+    if (scopedTriage && latestPrompt.includes('FIXTURE_SEND_UNREQUESTED_TOOL')) {
+      write({ content: 'PREMATURE_TRIAGE_CLAIM' });
+      write({ tool_calls: [tool(0, 'write_file', { filePath: 'triage-should-not-exist.md', content: 'test' })] });
+    } else if (scopedTriage) {
+      write({ content: '<think>PRIVATE_TRIAGE_REASONING</think>SupportSync runs at sign-in. Signature and installer provenance are unknown.' });
+    } else if (manager && latestPrompt?.startsWith('LONG_PASTE_FIXTURE')) {
+      write({ content: 'Received the long prompt.' });
+    } else if (liveChat) {
       write({ content: '## Live example\n**First chunk** arrived.\n' });
       await replyGate.promise;
       write({ content: '\x60\x60\x60ts\nconst message = "hello";\n\x60\x60\x60\nReply finished.' });

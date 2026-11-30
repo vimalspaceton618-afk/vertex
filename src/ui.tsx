@@ -13,6 +13,8 @@ import { VertexPet } from './terminal/VertexPet.js';
 import path from 'path';
 import os from 'os';
 import type { AgentManager } from './core/agent/AgentManager.js';
+import { isEvidenceOnlyTriage } from './core/agent/evidence-only-triage.js';
+import { serializeDaemonPrompt } from './core/daemon-payload.js';
 import { NcbiFetchTool, UniProtFetchTool, PubChemSearchTool, PubMedSearchTool, ArxivSearchTool } from './tools/ScienceSkills.js';
 import { collectHealthStatus, formatHealthReport } from './core/health.js';
 import { collectDiagnostics, formatDiagnosticReport } from './core/diagnostics.js';
@@ -85,6 +87,7 @@ const COMMANDS = [
   { name: '/sandbox', desc: 'Run command in isolated Docker' },
   { name: '/safe-sandbox', desc: 'Run safety research command in Docker' },
   { name: '/audit', desc: 'Run security audit on path' },
+  { name: '/triage', desc: 'Analyze pasted incident evidence without tools' },
   { name: '/nyx', desc: 'Run NyxAgent security operations' },
   { name: '/phantom', desc: 'Run PhantomAgent red-team workflow' },
   { name: '/sentinel', desc: 'Run SentinelAgent defense workflow' },
@@ -369,26 +372,23 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     activePreview.current = preview;
     let fullText = '';
     try {
-      let useDaemon = false;
+      let daemonBody = localOnly ? undefined : serializeDaemonPrompt(routedPrompt);
       try {
-        const statusCheck = localOnly ? undefined : await fetch('http://127.0.0.1:8899/status', { signal: controller.signal });
-        if (statusCheck?.ok) {
-          const json = await statusCheck.json();
-          if (json && json.status === 'running') {
-            useDaemon = true;
-          }
+        if (daemonBody !== undefined) {
+          const statusCheck = await fetch('http://127.0.0.1:8899/status', { signal: controller.signal });
+          if (!statusCheck.ok || (await statusCheck.json())?.status !== 'running') daemonBody = undefined;
         }
       } catch {
-        // Silent fallback
+        daemonBody = undefined;
       }
 
       if (controller.signal.aborted) return;
       setTaskStage('running');
-      if (useDaemon) {
+      if (daemonBody !== undefined) {
         const response = await fetch('http://127.0.0.1:8899/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: routedPrompt, autoApprove: false }),
+          body: daemonBody,
           signal: controller.signal
         });
         if (!response.ok) {
@@ -507,6 +507,11 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
 
   const handlePrompt = (draft: string, remaining: string[] = []) => {
     const query = draft.trim();
+    if (isEvidenceOnlyTriage(query)) {
+      // Keep pasted evidence local to this turn and leave pending attachments in the composer.
+      void runDelegatedStream(draft, draft, true);
+      return;
+    }
     const isShellEscape = query.startsWith('!') || query.startsWith('$');
     const rawCmd = isShellEscape ? query.slice(1).trim() : query;
     const cmdTokens = rawCmd.split(/\s+/);

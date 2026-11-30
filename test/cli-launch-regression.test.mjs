@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isEvidenceOnlyTriage } from '../dist/core/agent/evidence-only-triage.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cliPath = path.join(root, 'dist', 'cli.js');
@@ -84,7 +85,8 @@ test('every advertised TUI command has a dispatch path', () => {
 
   assert.equal(new Set(commandNames).size, commandNames.length, 'TUI command names should be unique');
   for (const name of commandNames) {
-    assert.ok(dispatch.includes(name), name + ' is advertised but has no matching prompt-dispatch reference');
+    const delegatedToTriage = dispatch.includes('isEvidenceOnlyTriage(query)') && isEvidenceOnlyTriage(name);
+    assert.ok(dispatch.includes(name) || delegatedToTriage, name + ' is advertised but has no matching prompt-dispatch reference');
   }
 });
 

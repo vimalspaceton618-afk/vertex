@@ -2,6 +2,7 @@ import { BaseAgent } from './BaseAgent.js';
 import { Tool } from '../../tools/Tool.js';
 import { SharedContext } from './SharedContext.js';
 import { getPluginManager } from '../../plugins/index.js';
+import { isEvidenceOnlyTriage } from './evidence-only-triage.js';
 
 // Keep agent modules isolated: loading AgentManager must not eagerly load every specialist.
 // This also prevents optional/offensive tooling from blocking ordinary CLI startup.
@@ -30,13 +31,13 @@ async function loadSubagent(agentName: string): Promise<any | undefined> {
 class DelegateTaskTool implements Tool {
     constructor(private readonly publishResearch = false) {}
     name = "delegate_task";
-    description = "Delegate a task to a specialized subagent with strict handoff context. The subagents available are: DeveloperAgent, ExploreAgent, PlanAgent, QualityAgent, DevOpsAgent, BrowserAgent, NetworkAgent, CyberAgent, NyxAgent. Use CyberAgent for: defensive security audits, sandbox execution, port scanning, DNS investigation, file integrity, secrets scanning, network auditing. Use NyxAgent for: offensive operations, Metasploit exploitation, advanced Nmap reconnaissance with NSE scripts, Burp Suite web application testing, CrackMapExec domain lateral movement and credential spraying, and Sliver C2 implant management.";
+    description = "Delegate a task to a specialized subagent with strict handoff context. Use SentinelAgent for defensive incident triage, malware suspicion, detection, and forensics. Use CyberAgent for local security checks such as file integrity and network auditing.";
     schema = {
         type: "object",
         properties: {
             agentName: {
                 type: "string",
-                enum: ["DeveloperAgent", "ExploreAgent", "PlanAgent", "QualityAgent", "DevOpsAgent", "BrowserAgent", "NetworkAgent", "CyberAgent", "NyxAgent"],
+                enum: ["DeveloperAgent", "ExploreAgent", "PlanAgent", "QualityAgent", "DevOpsAgent", "BrowserAgent", "NetworkAgent", "CyberAgent", "NyxAgent", "SentinelAgent"],
                 description: "The name of the specialized agent to route to"
             },
             prompt: {
@@ -250,6 +251,7 @@ export class AgentManager extends BaseAgent {
             "AgentManager", 
             [
                 "You coordinate Vertex's specialist agents. Respect the user's requested scope and the tool approval policy.",
+                "Route defensive incident investigation, suspicious software triage, detection and forensics to SentinelAgent.",
                 "For a news request use the supplied host date. Verify publication dates and cite the fetched source URLs. If no same-day coverage is verified, say so and label older items as background.",
                 "Use the browser once per research task and send one concise answer. Keep planning narration and tool syntax out of the answer.",
                 "Delegate local development to DeveloperAgent and public source research to BrowserAgent. Preserve user restrictions and exact paths.",
@@ -268,6 +270,12 @@ export class AgentManager extends BaseAgent {
     }
 
     public async *delegateTask(input: string, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal): AsyncGenerator<string> {
+        if (isEvidenceOnlyTriage(input)) {
+            const { runEvidenceOnlyTriage } = await import('../../agents/SentinelAgent.js');
+            yield* runEvidenceOnlyTriage(input, signal);
+            return;
+        }
+
         const engageRoute = input.match(/^\/engage\s+([^\s]+)/i) || input.match(/^\[ROUTE_DIRECT:engage\]\s*([^\s]+)?/i);
         if (engageRoute) {
             const target = engageRoute[1] || 'localhost';
@@ -293,6 +301,7 @@ export class AgentManager extends BaseAgent {
     }
 
     public recordTurn(userInput: string, assistantOutput: string) {
+        if (isEvidenceOnlyTriage(userInput)) return;
         const conciseSummary = `${userInput.slice(0, 160)} -> ${assistantOutput.slice(0, 220)}`;
         SharedContext.updateSession({
             lastUserInput: userInput,

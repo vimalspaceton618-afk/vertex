@@ -1,13 +1,13 @@
 import http from 'http';
 import type { AgentManager } from './agent/AgentManager.js';
+import { MAX_DAEMON_PROMPT_CHARS, MAX_DAEMON_REQUEST_BYTES } from './daemon-payload.js';
+
+export { MAX_DAEMON_PROMPT_CHARS } from './daemon-payload.js';
 
 let orchestrator: AgentManager | null = null;
 let orchestratorPromise: Promise<AgentManager> | null = null;
 let daemonPort = 8899;
 const activeDaemonControllers = new Set<AbortController>();
-
-const MAX_REQUEST_BYTES = 64 * 1024;
-export const MAX_DAEMON_PROMPT_CHARS = 20_000;
 
 export type DaemonPayloadValidation =
     | { ok: true; prompt: string }
@@ -130,28 +130,28 @@ export const daemonServer = http.createServer(async (req, res) => {
             return;
         }
 
-        let body = '';
+        const bodyChunks: Buffer[] = [];
         let bodyBytes = 0;
         let rejected = false;
 
         req.on('data', (chunk: Buffer | string) => {
             if (rejected) return;
-            const chunkText = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-            bodyBytes += Buffer.byteLength(chunkText, 'utf8');
-            if (bodyBytes > MAX_REQUEST_BYTES) {
+            const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+            bodyBytes += bytes.length;
+            if (bodyBytes > MAX_DAEMON_REQUEST_BYTES) {
                 rejected = true;
                 res.writeHead(413, { 'Content-Type': 'text/plain; charset=utf-8' });
                 res.end('Request body too large.');
                 req.resume();
                 return;
             }
-            body += chunkText;
+            bodyChunks.push(bytes);
         });
 
         req.on('end', async () => {
             if (rejected || res.destroyed) return;
             try {
-                const payload: unknown = JSON.parse(body);
+                const payload: unknown = JSON.parse(Buffer.concat(bodyChunks, bodyBytes).toString('utf8'));
                 const validation = validateDaemonPayload(payload);
                 if (!validation.ok) {
                     res.writeHead(validation.status, { 'Content-Type': 'text/plain; charset=utf-8' });
