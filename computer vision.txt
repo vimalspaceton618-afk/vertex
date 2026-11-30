@@ -1,0 +1,63 @@
+VERTEX COMPUTER USE
+Engineering plan • 30 November 2026
+
+Goal
+Build a computer-use feature that observes an approved application window,
+understands its controls, performs a bounded task, and verifies the result.
+Start on Windows 11 with an attended local session. Extend to macOS and
+supported Linux desktops, then to explicitly paired and attended machines.
+
+Architecture
+Use the existing Vertex Studio Electron UI for window selection, preview,
+session status, approvals, and human takeover. Keep model planning in the
+application runtime and expose a narrow, typed action broker. The model
+proposes actions; the broker validates the session and executes the allowed
+action through the platform adapter. The next observation confirms the result.
+
+Each observation carries a session ID, window identity, frame ID, and bounds.
+An action references that observation and an expected outcome. The broker
+rechecks the window, focus, bounds, and freshness immediately before input.
+Use platform accessibility actions for named controls, backed by visual
+grounding for custom-drawn controls. Pause if target identity is ambiguous.
+
+Milestones
+1. Observe a local Windows window. Begin with a window-only preview in Vertex
+   Studio using the Electron capture APIs already available in its dependency.
+   Limit capture to the selected window and make stopping obvious. Develop
+   the native Windows Graphics Capture and UI Automation bridge as the next
+   slice for system selection and accessible control inspection.
+2. Add deliberate input. Start with click, type, scroll, and a small set of
+   shortcuts. Preview the proposed target, provide immediate cancellation,
+   and verify the result after each action. Exercise DPI and focus changes.
+3. Run short workflows. Use bounded steps and verified outputs for report
+   drafting, developer app navigation, and research data export. Deliver the
+   first demo with Notepad and an approved destination in a test workspace.
+4. Expand platform support. Use ScreenCaptureKit and Accessibility on macOS.
+   Use the ScreenCast and RemoteDesktop portals on supported Linux desktops.
+   Add attended remote sessions only after pairing, revocation, and local
+   takeover work reliably on every supported platform.
+
+Permission and data handling
+Begin in observation mode with a visible stop control. Screenshots stay in
+memory by default. Cloud image submission requires explicit consent and shows
+the selected content before transmission. Treat all screen text as untrusted
+data. Require manual takeover for passwords and security prompts. Require a
+separate deliberate approval for an overwrite, deletion, upload, or send.
+Use disposable test profiles or fixtures for workflows with side effects.
+
+Verification and release
+Test source selection and session lifecycle with deterministic fixtures.
+Exercise cancelled, missing, and closed windows and expired selections.
+On Windows, validate live capture, stop, resize, mixed display scaling, and
+keyboard/screen-reader access. For input milestones exercise focus changes,
+expired observations, spoofed instructions on screen, and immediate takeover.
+Beta targets are at least 90% success across 30 reproducible workflows and
+zero out-of-scope actions in the release regression suite. Record latency and
+configured-model cost per workflow before changing either target.
+
+Platform references
+https://www.electronjs.org/docs/latest/api/desktop-capturer
+https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture
+https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-controlpatternsoverview
+https://developer.apple.com/documentation/screencapturekit
+https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html

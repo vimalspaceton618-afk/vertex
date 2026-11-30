@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, safeStorage } = require('electron');
 const { basename, dirname, join } = require('node:path');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
@@ -26,21 +26,61 @@ if (!ownsInstance) {
   app.whenReady().then(() => {
     const { reviewWorkspace } = require('./workspace-review.cjs');
     window = new BrowserWindow({
-      width: 1380, height: 900, minWidth: 900, minHeight: 650, backgroundColor: '#f4f6f1', autoHideMenuBar: true, title: 'Vertex',
+      width: 1534, height: 960, minWidth: 760, minHeight: 650, backgroundColor: '#231d1c', autoHideMenuBar: true, title: 'Vertex Studio',
+      titleBarStyle: 'hidden', titleBarOverlay: { color: '#231c1b', symbolColor: '#f4ece8', height: 88 },
       webPreferences: {
         preload: join(__dirname, 'preload.cjs'), contextIsolation: true,
         nodeIntegration: false, sandbox: true,
       },
     });
     const contents = window.webContents;
+    const studioUrl = pathToFileURL(page).href;
     contents.on('will-navigate', event => event.preventDefault());
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    contents.session.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
 
-    function trusted(event) {
-      return event.sender === contents && event.senderFrame === contents.mainFrame &&
-        event.senderFrame?.url === pathToFileURL(page).href;
+    function trustedFrame(frame) {
+      return !contents.isDestroyed() && frame === contents.mainFrame && frame?.url === studioUrl;
     }
+    function trusted(event) {
+      return event.sender === contents && trustedFrame(event.senderFrame);
+    }
+    const preview = process.platform === 'win32'
+      ? require('./window-preview.cjs').createWindowPreview({
+        getSources: options => desktopCapturer.getSources(options),
+        ownWindow: window.getMediaSourceId().split(':')[1],
+      })
+      : null;
+    contents.session.setPermissionRequestHandler((sender, permission, respond, details) => {
+      respond(Boolean(preview?.canRequest() && sender === contents && permission === 'display-capture' &&
+        details.isMainFrame && details.requestingUrl === studioUrl &&
+        details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video'));
+    });
+    if (preview) {
+      contents.session.setDisplayMediaRequestHandler(async (request, respond) => {
+        let source = null;
+        if (trustedFrame(request.frame)) {
+          try {
+            source = await preview.grant(request);
+          } catch {
+            // The window may have closed while Electron refreshed the source list.
+          }
+        }
+        respond(source && trustedFrame(request.frame) ? { video: source } : null);
+      });
+      contents.on('render-process-gone', preview.clear);
+      contents.on('destroyed', preview.clear);
+    }
+    ipcMain.handle('window-preview:list', event => {
+      if (!trusted(event)) throw new Error('The preview is available in Vertex Studio.');
+      return preview?.list() ?? null;
+    });
+    ipcMain.handle('window-preview:select', (event, id) => {
+      if (!trusted(event) || !preview) throw new Error('Window preview requires Vertex Studio on Windows.');
+      preview.select(id);
+    });
+    ipcMain.handle('window-preview:clear', event => {
+      if (trusted(event)) preview?.clear();
+    });
     const { readSource, previewEdit, applyEdit } = require('./workspace-edit.cjs');
     const workflow = require('./workflow.cjs');
     const { runTest } = require('./test-runner.cjs');
@@ -136,7 +176,7 @@ if (!ownsInstance) {
       if (typeof text !== 'string' || !text || text.length > 262144) {
         throw new Error('The handoff is empty or too large to copy.');
       }
-      clipboard.writeText(text);
+      return clipboard.writeText(text);
     });
     register('agent:test', async command => {
       if (!workspace) throw new Error('Open a repository first.');

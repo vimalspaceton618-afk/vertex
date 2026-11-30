@@ -1,49 +1,139 @@
-/* Vertex Studio personality and accessible theme overrides. */
-:root[data-theme="dark"] {
+/* Orbit interface: screenshot-driven native Vertex Studio shell. */
+:root, :root[data-theme="dark"], :root[data-theme="light"] {
   color-scheme: dark;
-  --canvas: #151d19;
-  --panel: #202b24;
-  --panel-soft: #28382c;
-  --ink: #eef3e9;
-  --muted: #b3c4b5;
-  --subtle: #9dab9d;
-  --line: #3a4b3e;
-  --edge: #527257;
-  --accent: #b2dbb2;
-  --accent-hover: #a4cfa3;
-  --accent-contrast: #173023;
-  --sidebar: #101814;
-  --sidebar-ink: #eef6ed;
-  --sidebar-muted: #a3b6a5;
-  --sidebar-line: #2c4033;
-  --code-bg: #101a14;
-  --code-ink: #e5f1e7;
-  --cat-ink: #d4ebcf;
-  --shadow: 0 14px 42px rgba(0,0,0,.12);
+  --canvas:#231d1c; --panel:#302826; --panel-soft:#392e2a; --ink:#f4ece8;
+  --muted:#b7a49c; --subtle:#9c8b85; --line:#61504a; --edge:#997264;
+  --accent:#bc7655; --accent-hover:#d18c69; --accent-contrast:#fff6ef;
+  --sidebar:#231d1c; --sidebar-ink:#f4ece8; --sidebar-muted:#b7a49c;
+  --sidebar-line:#544039; --code-bg:#211b1a; --code-ink:#eedbd1;
+  --cat-ink:#ce8e6d; --shadow:0 16px 48px rgba(0,0,0,.09);
+  font:16px/1.5 "Segoe UI",Inter,system-ui,sans-serif; background:var(--canvas);color:var(--ink);
 }
-:root[data-theme="dark"] .hero { background: linear-gradient(120deg,#25392b,#293c30 70%,#304c33); border-color:#43634a; }
-:root[data-theme="dark"] .hero h1 em, :root[data-theme="dark"] .eyebrow { color: #a9d9a8; }
-:root[data-theme="dark"] .hero-mark { background: #3e5e43; border-color:#5f8266; }
-:root[data-theme="dark"] .hero-mark span { color:#c9e8bf; }
-:root[data-theme="dark"] .hero-mark i { color:#83be87; }
-:root[data-theme="dark"] .project-display { background:rgba(255,255,255,.035); }
-:root[data-theme="dark"] .provider-badge { background:#304538; border-color:#54765c; color:#caebc9; }
-:root[data-theme="dark"] .step, :root[data-theme="dark"] .count-chip { background:#314837; border-color:#45624b; }
-:root[data-theme="dark"] #task { background:#1b2820; border-color:#3d5642; }
-:root[data-theme="dark"] .file-list label:has(input:checked) { background:#34543d; border-color:#5f8b69; }
-:root[data-theme="dark"] .inspector-card { background:#2c4331; border-color:#44614a; }
-:root[data-theme="dark"] .inspector-title { color:#b7d9b8; }
-:root[data-theme="dark"] .inspector-card > p, :root[data-theme="dark"] .method-steps small { color:#b6c9b7; }
-:root[data-theme="dark"] .method-steps, :root[data-theme="dark"] .method-steps li { border-color:#4d6951; }
-:root[data-theme="dark"] .method-steps li > span { color:#a5c7a7; }
-:root[data-theme="dark"] .notice { background:#403522; border-color:#8f7240; }
-:root[data-theme="dark"] textarea::placeholder, :root[data-theme="dark"] input::placeholder { color:#8ba092; }
-:root[data-theme="dark"] .safety-dot { background:#95d7a6; }
-:root[data-theme="dark"] .open-repository { color:#193927; }
-:root[data-theme="dark"] .rail { background:var(--panel); }
-:root[data-theme="dark"] .rail-heading { color:var(--ink); }
-:root[data-theme="dark"] .hero-mark { box-shadow:14px 15px 0 rgba(0,0,0,.16); }
-:root[data-theme="dark"] .project-display p { color:var(--sidebar-ink); }
-/* Keep long paths, model IDs, and code samples inside their own surfaces. */
-#filename, #workspace, #patches h3, #destination, .provider-badge { overflow-wrap: anywhere; }
-#settings summary:focus-visible { border-radius: 4px; }
+body{min-width:760px;background:radial-gradient(ellipse at 14% 46%,#342924 0,transparent 46%),radial-gradient(ellipse at 82% 69%,#2e2523 0,transparent 60%),#231d1c;}
+.app-shell{display:flex;flex-direction:column;min-height:100vh}
+.sidebar{display:none!important}
+.studio-nav{height:89px;min-height:89px;display:flex;align-items:center;gap:116px;padding:0 38px;border-bottom:1px solid #b87252;background:rgba(35,28,27,.92);-webkit-app-region:drag}
+.studio-brand{display:flex;gap:8px;align-items:center;white-space:nowrap;letter-spacing:-1.35px;font-size:31px;color:#f3eae5;line-height:1}
+.brand-chevron{display:inline-flex;align-items:center;margin-right:5px}
+.studio-brand-bold{font-weight:680}.studio-brand-light{font-weight:350}
+.studio-tabs{display:flex;gap:31px;align-items:center;flex:1;justify-content:space-evenly;max-width:900px}
+.studio-tab{min-height:47px;display:flex;align-items:center;justify-content:center;gap:13px;border:1px solid transparent;background:transparent;border-radius:14px;padding:9px 20px;color:#d6c8c2;font-size:23px;font-weight:400;white-space:nowrap;-webkit-app-region:no-drag;transition:background .18s,color .18s}
+.studio-tab:hover:not(:disabled){background:#45342d;border-color:#5d4337}
+.studio-tab.active,.studio-tab.active:hover:not(:disabled){background:linear-gradient(135deg,#64402f,#804c37);border-color:#81513e;color:#fff3e9}
+.studio-tab .nav-icon{width:29px;height:29px;flex:none}
+.studio-window-space{min-width:164px;flex:1;align-self:stretch;border-left:1px solid #51403a;max-width:170px}
+.workspace-area{width:100%;padding:0 39px 65px 65px;min-width:0}
+.content-wrap{max-width:none;margin:0 auto}
+.topbar{display:none!important}
+.hero{display:none!important}
+.orbit-welcome{height:252px;display:flex;align-items:flex-end;gap:18px;padding-top:0;padding-bottom:7px;width:calc(100% - 445px)}
+.orbit-figure{position:relative;width:147px;height:158px;display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent;flex:none;transition:transform .2s}
+.orbit-figure:hover:not(:disabled){background:transparent;border-color:transparent;transform:translateY(-3px)}
+.orbit-figure:focus-visible{outline:2px solid var(--accent);border-radius:18px}
+.orbit-robot{width:140px;height:153px;overflow:visible;filter:drop-shadow(0 16px 13px rgba(0,0,0,.26));animation:orbit-float 4.2s ease-in-out infinite}
+.orbit-working .orbit-robot{animation:orbit-float 1s ease-in-out infinite}
+@keyframes orbit-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.orbit-copy{margin-bottom:20px}\n.orbit-copy h1{font-size:35px;font-weight:580;letter-spacing:-.9px;line-height:1.2}
+.orbit-copy p{font-size:23px;letter-spacing:-.3px;line-height:1.45;margin-top:4px;white-space:nowrap;color:#b8a49c}
+#orbit-tip{display:block;max-width:640px;color:#e2a581;font-size:12px;position:absolute;z-index:2;background:#3d2c27;padding:8px 11px;border-radius:8px;box-shadow:0 7px 25px #18111088}
+#orbit-tip[hidden]{display:none}
+.rail{display:none!important}
+.studio-controls{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;width:calc(100% - 445px);min-height:65px;margin-top:17px}
+.studio-picker{min-height:65px;display:flex;align-items:center;gap:18px;padding:14px 28px;margin:0;border:1px solid #92746a;border-radius:17px;background:rgba(54,43,40,.43);color:#f4ece8;font-size:24px;text-align:left;min-width:0}
+.studio-picker:hover:not(:disabled){background:#45332c;border-color:#be8064}
+.studio-picker>svg{width:29px;height:29px;flex:none}
+.studio-picker span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mode-picker{cursor:default;padding:0 22px;gap:16px}
+.mode-picker select{background:transparent;appearance:none;border:0;outline:0;color:#f4ece8;margin:0;padding:0;min-width:0;flex:1;font-size:23px;cursor:pointer}
+.mode-picker select option{background:#302826}
+.mode-picker .chevron{width:24px;height:24px}
+#view-header{margin:80px 0 30px;max-width:900px}
+#view-kicker{font-size:12px;letter-spacing:.24em;color:#cf8c67;font-weight:600}
+#view-title{font-size:39px;letter-spacing:-.05em}
+#view-description{font-size:16px;margin:9px 0 18px}
+#view-action{background:#8c523a;color:white;border-color:#ab7052}
+.workflow-grid{display:grid;grid-template-columns:minmax(0,1fr) 412px;align-items:start;gap:30px;margin-top:22px}
+.workflow-main{min-width:0}
+.card{border-color:#765f54;background:rgba(57,47,44,.28);box-shadow:none;color:var(--ink)}
+.compose-card{height:335px;padding:0 20px 12px;border:1px solid #93766a;border-radius:17px;background:linear-gradient(160deg,rgba(58,46,42,.24),rgba(51,41,39,.22));display:flex;flex-direction:column}
+.compose-card>.section-title,.compose-card>label[for="task"],.compose-card>.composer-hint{display:none!important}
+#task{background:transparent!important;border:0!important;box-shadow:none!important;min-height:0;height:auto;flex:1;padding:21px 7px 14px;margin:0;resize:none;font-size:24px;line-height:1.4;color:#f4ece8}
+#task::placeholder{color:#a99791}
+#task:focus{outline:none!important}
+#settings{display:none;border:0;margin:0;padding:0}
+.composer-toolbar{height:67px;display:flex;align-items:center;gap:14px;border-top:1px solid #54443f;padding:9px 1px 0;margin:0 0 0 7px}
+.composer-toolbar button:not(#discover){background:transparent;border:0;padding:6px;min-height:40px;width:45px;display:grid;place-items:center;color:#d8c9c3}
+.composer-toolbar button:not(#discover):hover:not(:disabled){background:#594039;border-color:transparent}
+.composer-toolbar .nav-icon{height:28px;width:28px}
+.composer-spacer{flex:1}
+#discover{height:51px;min-width:144px;padding:8px 23px;border:1px solid #d18a66;border-radius:14px;background:linear-gradient(135deg,#a95f40,#cb7f5d);color:#fff4ec;font-size:23px;font-weight:590}
+#discover:hover:not(:disabled){background:linear-gradient(135deg,#bd6e4d,#da9671)}
+#discover:disabled{opacity:.72}
+.ask-sparkle{font-size:32px;line-height:1;margin-right:9px;vertical-align:-2px}
+.inspector{display:block;position:static;top:auto;min-width:0;margin-top:-211px;border-left:1px solid #67524b;padding-left:33px;min-height:536px}
+.inspector-title{display:block;font-family:'Segoe UI',Inter,system-ui,sans-serif;color:#eee3dd;font-size:28px;line-height:1.4;font-weight:540;letter-spacing:-.4px;margin-bottom:30px}
+.starter-list{display:flex;flex-direction:column;gap:20px}
+.starter{min-height:103px;width:100%;display:flex;align-items:center;gap:28px;padding:16px 20px;text-align:left;border:1px solid #866a5f;border-radius:18px;background:rgba(69,54,48,.22);color:#f0e5df;font-size:22px;line-height:1.5}
+.starter:hover:not(:disabled){background:#49332c;border-color:#b9785c}
+.starter-icon{display:grid;place-items:center;flex:0 0 50px;color:#ec8d5d}
+.starter-icon .nav-icon{width:33px;height:33px}
+.starter code{display:inline-block;background:#392b26;border:1px solid #735346;border-radius:8px;padding:0 8px;color:#e99469;font-size:.84em;white-space:nowrap}
+.starter-note{font-size:11px;color:#7f6d66;margin-top:28px}
+#feedback{position:fixed;bottom:11px;left:65px;z-index:3;min-height:0;padding:0 7px;font-size:11px;max-width:60vw;color:#baa59c;background:rgba(35,29,28,.88);border-radius:6px;pointer-events:none}
+#recovery{margin-top:10px}
+.workflow-main > .card, .workflow-main > #results{display:none}
+[data-view="task"] .compose-card,[data-view="task"] #context-panel:not([hidden]),[data-view="task"] #patch-panel:not([hidden]){display:flex}
+[data-view="task"] #context-panel:not([hidden]),[data-view="task"] #patch-panel:not([hidden]){display:block}
+[data-view="review"] #context-panel:not([hidden]),[data-view="review"] #patch-panel:not([hidden]),[data-view="review"] #results:not([hidden]){display:block}
+[data-view="tests"] #test-panel{display:block}
+[data-view="editor"] #editor-panel:not([hidden]){display:block}
+[data-view="settings"] .compose-card{display:flex;height:auto;min-height:420px;padding:25px}
+[data-view="settings"] .compose-card > #task,[data-view="settings"] .compose-card > .composer-toolbar{display:none!important}
+[data-view="settings"] #settings{display:block;border:1px solid #6f5449;border-radius:12px;padding:16px;width:100%}
+[data-view="settings"] #settings summary{padding:10px;font-size:18px}
+[data-view="settings"] .settings label{color:#e1cfc4}
+[data-view="settings"] .settings input,[data-view="settings"] .settings select{color:#f4ebe5;background:#382a27;border-color:#796055}
+[data-view="settings"] .settings button{background:#48332c;color:#f7ede5;border-color:#88604e}
+[data-view]:not([data-view="task"]) .orbit-welcome,[data-view]:not([data-view="task"]) .studio-controls{display:none}
+[data-view]:not([data-view="task"]) .workflow-grid{grid-template-columns:minmax(0,1fr);margin-top:24px;max-width:1100px}
+[data-view]:not([data-view="task"]) .inspector{display:none}
+[data-view]:not([data-view="task"]) .workflow-main>.card{max-width:950px}
+[data-view]:not([data-view="task"]) .workflow-main>.card h2{font-size:24px;color:#f5ebe6}
+[data-view]:not([data-view="task"]) .workflow-main>.card textarea,[data-view]:not([data-view="task"]) .workflow-main>.card input{background:#312623;color:#f4ece8;border-color:#785e54}
+[data-view]:not([data-view="task"]) .workflow-main>.card .muted{color:#bcaba3}
+#editor{font:13px/1.6 Consolas,monospace;min-height:330px}
+#test-panel p{margin:15px 0}
+dialog{background:#302521;border:1px solid #967260;color:#f4ece8;border-radius:16px;max-width:min(720px,90vw);padding:22px}
+dialog::backdrop{background:#130d0bba}
+dialog button{background:#684535;color:#f7eee8;border-color:#98684e}
+dialog input,dialog select{background:#382a27;color:#f6eae1}
+#window-preview-video{max-width:100%}
+button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid #ecad7e;outline-offset:3px}
+@media(max-width:1260px){
+.studio-nav{gap:18px;padding:0 20px}
+.studio-brand{font-size:25px}
+.studio-tabs{gap:6px}
+.studio-tab{gap:7px;font-size:17px;padding:9px 11px}
+.studio-tab .nav-icon{width:23px;height:23px}
+.studio-window-space{min-width:128px}
+.workspace-area{padding-left:30px;padding-right:30px}
+.workflow-grid{grid-template-columns:minmax(0,1fr) 315px;gap:22px}
+.orbit-welcome,.studio-controls{width:calc(100% - 337px)}
+.starter{font-size:17px;gap:10px;padding:14px}
+.starter-icon{flex-basis:35px}
+.orbit-copy p{white-space:normal;font-size:18px}
+}
+@media(max-width:940px){
+.studio-nav{height:70px;min-height:70px}
+.studio-tabs{justify-content:flex-start}
+.studio-tab span{display:none}
+.studio-window-space{min-width:90px}
+.orbit-welcome,.studio-controls{width:100%}
+.workflow-grid{grid-template-columns:1fr}
+.inspector{margin-top:10px;min-height:unset;padding-left:0;border-left:0}
+.starter-list{flex-direction:row;gap:10px}
+.starter{flex:1;min-height:130px}
+.starter-icon{display:none}
+.starter-note{display:none}
+}
+@media(prefers-reduced-motion:reduce){.orbit-robot{animation:none!important}*{scroll-behavior:auto!important}}

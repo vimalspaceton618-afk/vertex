@@ -1,6 +1,6 @@
 // Run with Electron from the repository root. Provider and native approvals are mocked;
 // the real renderer, preload IPC, Git, file writes, and project test command execute.
-const { app, BrowserWindow, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
@@ -16,6 +16,10 @@ const { execFileSync } = require('node:child_process');
   execFileSync('git',['init',root]); execFileSync('git',['-C',root,'add','.']);
   dialog.showOpenDialog = async () => ({ canceled:false, filePaths:[root] });
   dialog.showMessageBox = async () => ({ response:1 });
+  desktopCapturer.getSources = async () => [
+    { id: 'window:111:0', name: 'Fixture editor' },
+    { id: 'screen:0:0', name: 'Entire Screen' },
+  ];
   require('./deepseek.cjs').proposeWorkspace = async input => {
     assert.equal(JSON.parse(input.context).length,2);
     return JSON.stringify({edits:[{path:'math.cjs',find:'a-b',replace:'a+b',summary:'Correct addition'},{path:'math.test.cjs',find:'(2,3),-1',replace:'(2,3),5',summary:'Verify correct addition'}]});
@@ -29,13 +33,41 @@ const { execFileSync } = require('node:child_process');
   async function idle() { for(let i=0;i<200;i++){ if(await evaluate("!document.getElementById('open').disabled")) return; await wait(50); } throw new Error('UI operation timed out'); }
   async function click(id){ await evaluate(`document.getElementById('${id}').click()`); await idle(); }
   await idle();
+  assert.equal(await evaluate("document.documentElement.dataset.view"), 'task');
+  assert.equal(await evaluate("document.querySelectorAll('.studio-tab').length"), 5);
+  assert.equal(await evaluate("document.querySelectorAll('.starter').length"), 3);
+  await evaluate("document.querySelector('.starter').click()");
+  assert.match(await evaluate("document.getElementById('task').value"), /VERTEX\.md/);
+  await evaluate("document.getElementById('nav-tests').click()");
+  assert.equal(await evaluate("document.documentElement.dataset.view"),'tests');
+  await evaluate("document.getElementById('nav-settings').click()");
+  assert.equal(await evaluate("document.getElementById('settings').open"),true);
+  await evaluate("document.getElementById('nav-task').click()");
+  await evaluate("document.getElementById('task').value='';document.getElementById('task').dispatchEvent(new Event('input',{bubbles:true}))");
+  if (process.env.VERTEX_HOME_SCREENSHOT) {
+    win.setBounds({x:0,y:0,width:1534,height:960});
+    await wait(300);
+    await fs.writeFile(process.env.VERTEX_HOME_SCREENSHOT,(await win.webContents.capturePage()).toPNG());
+  }
   await evaluate("document.getElementById('task').value='/about';document.getElementById('task').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
   assert.equal(await evaluate("document.getElementById('info').open"),true);
   await click('dismiss');
+  await click('computer-use');
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate("!document.getElementById('window-preview-refresh').disabled")) break;
+    await wait(20);
+  }
+  assert.equal(await evaluate("document.getElementById('window-preview').open"), true);
+  assert.deepEqual(await evaluate("Array.from(document.getElementById('window-preview-source').options, item => item.textContent)"),
+    ['Select a window', 'Fixture editor']);
+  assert.equal(await evaluate("document.getElementById('window-preview-start').disabled"), true);
+  await click('window-preview-close');
+  assert.equal(await evaluate("document.getElementById('window-preview').open"), false);
   await evaluate("document.getElementById('api-key').value='fixture-key'");
   await click('save-provider');
   assert.equal(await evaluate("document.getElementById('api-key').placeholder"),'Saved in Windows');
-  await click('open');
+  assert.equal(await evaluate("!document.getElementById('discover').disabled"), true);
+  await click('discover'); // Without a repository, Ask must open the folder picker.
   dialog.showOpenDialog = async () => ({canceled:false,filePaths:[path.join(root,'math.cjs')]});
   await click('open-file');
   assert.equal(await evaluate("document.getElementById('filename').textContent"), 'math.cjs',
@@ -72,7 +104,7 @@ const { execFileSync } = require('node:child_process');
   await click('test');
   assert.match(await evaluate("document.getElementById('test-output').textContent"), /"exitCode": 0/);
   await click('copy-handoff');
-  const handoff = clipboard.readText();
+  const handoff = await clipboard.readText();
   assert.match(handoff, /- math\.cjs/);
   assert.match(handoff, /Skipped \(approval cancelled\)/);
   assert.match(handoff, /Passed \(exit 0\)/);

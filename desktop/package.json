@@ -9,8 +9,9 @@
   "scripts": {
     "start": "electron .",
     "make": "electron-forge make",
-    "test": "node --test provider.test.cjs deepseek.test.cjs workspace-edit.test.cjs workflow.test.cjs",
-    "test:gui": "electron gui-smoke.cjs"
+    "test": "node --test provider.test.cjs deepseek.test.cjs workspace-edit.test.cjs workflow.test.cjs window-preview.test.cjs",
+    "test:gui": "electron gui-smoke.cjs",
+    "test:window-preview": "electron window-preview-smoke.cjs"
   },
   "devDependencies": {
     "electron": "45.4.1",

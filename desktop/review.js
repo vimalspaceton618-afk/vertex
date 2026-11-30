@@ -3,7 +3,8 @@ const $ = id => document.getElementById(id);
 let hasWorkspace = false, contextReady = false, busy = false;
 function locks() {
   document.querySelectorAll('button,input,textarea,select').forEach(el => { el.disabled = busy; });
-  for (const id of ['refresh','discover','test']) $(id).disabled = busy || !hasWorkspace;
+  for (const id of ['refresh','test']) $(id).disabled = busy || !hasWorkspace;
+  $('discover').disabled = busy;
   $('open-file').disabled = busy || !hasWorkspace;
   $('pet').disabled = false;
   $('propose').disabled = busy || !contextReady;
@@ -58,7 +59,9 @@ $('open').onclick = () => action('Opening repository…', async () => {
 });
 $('refresh').onclick = () => action('Reading Git changes…', async () => { showReport(await api.refresh()); $('feedback').textContent = 'Workspace changes refreshed.'; });
 $('task').oninput = () => { $('patch-panel').hidden = true; };
-$('discover').onclick = () => action('Discovering tracked source files…', async () => {
+$('discover').onclick = () => {
+  if (!hasWorkspace) { $('open').click(); return; }
+  return action('Discovering tracked source files…', async () => {
   invalidate();
   const files = await api.discover({ task: $('task').value });
   $('files').replaceChildren();
@@ -70,7 +73,8 @@ $('discover').onclick = () => action('Discovering tracked source files…', asyn
   });
   $('context-count').textContent = files.length + ' available'; $('context-panel').hidden = false;
   $('feedback').textContent = files.length ? 'Select relevant files, then preview the exact context.' : 'No supported tracked source files found (24 KB per file limit).';
-});
+  });
+};
 $('preview-context').onclick = () => action('Preparing context…', async () => {
   contextReady = false;
   const names = [...$('files').querySelectorAll('input:checked')].map(el => el.value);

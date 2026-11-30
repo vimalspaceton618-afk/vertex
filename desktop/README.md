@@ -1,6 +1,6 @@
 # Vertex Desktop
 
-Vertex is a desktop coding workspace with a source editor, task-aware pixel companion, and configurable chat-completions provider. The terminal CLI/TUI remains available separately.
+Vertex Studio is an Electron coding workspace with the copper-and-charcoal Orbit interface, functional Task/Review/Tests/Editor/Settings tabs, a repository picker, three draft starters, a source editor, and configurable chat-completions provider. The terminal CLI/TUI remains available separately.
 
 ## Complete workflow
 
@@ -10,7 +10,7 @@ Vertex is a desktop coding workspace with a source editor, task-aware pixel comp
 4. Generate a coordinated patch, review each before/after pair, and approve application in the native dialog. This milestone edits existing files, with one unique replacement region per file. Include a larger region for related edits within one file.
 5. Enter your project's test command and approve the exact command and working directory. Vertex shows output, exit code, termination reason, and duration. Commands run with your user permissions, with a two-minute / 512 KB limit. A zero exit code verifies that command, not overall task correctness.
 
-Use Open source file to edit an existing supported file in the selected repository. Save checks for external changes. Type `/help` in the task box for desktop commands. The cat walks in its own strip during operations. Click it or use **pspsps** to call it.
+Use Open source file to edit an existing supported file in the selected repository. Save checks for external changes. Type `/help` in the task box for desktop commands. The Orbit assistant animates during work. Select a Git repository from **Select folder**, choose **Local**, and click **Ask** to discover source context; context selection and patch approval are still explicit.
 
 ## Recovery
 
@@ -25,8 +25,12 @@ From the repository root: `npm ci`, then copy `dist/workspace-review.cjs` to `de
 Dependency-free desktop regression checks:
 
 ```
-node --test desktop/provider.test.cjs desktop/deepseek.test.cjs desktop/workspace-edit.test.cjs desktop/workflow.test.cjs
+npm --prefix desktop test
 ```
+
+On Windows, choose **Computer Use**, select an application window, and start the preview. The status becomes **Preview active** once a frame arrives. Use **Stop and close** or Escape to end the session.
+
+The Windows desktop workflow also runs `npm --prefix desktop run test:window-preview`. This opens a synthetic app window, verifies that its changing pixels appear in the preview, and checks that stopping ends the video track.
 
 The regression fixture creates a Git repository with an implementation and a test, applies both edits, runs Node against the project test, and verifies the result. It also tests stale files, injected partial failures, concurrent edits, restart recovery, context validation, and nonzero command results. Provider tests use mocked responses; they do not establish live-model performance.
 
@@ -35,4 +39,6 @@ The regression fixture creates a Git repository with an implementation and a tes
 
 ## Studio visual system
 
-Vertex Studio uses an original sage-and-carbon interface: a dedicated project sidebar, focused task composer, four-stage review flow, persistent guide, and a pixel cat in the activity rail. The default is a light technical workspace, with an optional dark mode toggle. The theme preference is stored locally and never contains credentials; provider keys continue to use the existing OS-backed secure store. Click the model badge or **Model provider** in the sidebar to open endpoint, key, and model settings. **Ctrl/⌘ + Enter** in the task field discovers context after a repository is selected. All existing provider, editor, patch approval, test approval, recovery, and slash-command flows are retained.
+The default shell is a native-feeling copper/charcoal desktop layout inspired by the supplied Orbit screenshot. It includes horizontal Task, Review, Tests, Editor, and Settings tabs; an animated SVG Orbit robot; Select folder; Local execution mode; a multiline task editor; and three draft starter buttons. **Ask** initiates the existing discovery workflow, not unattended arbitrary computer control. The only implemented execution mode is Local. The source selection, model-provider, approved patch, test-approval, recovery, Windows Computer Use preview, and slash command operations remain available. Direct image attachments are not supported; the image affordance explains this rather than claiming otherwise.
+
+To capture the real desktop start screen in GUI smoke, set `VERTEX_HOME_SCREENSHOT` to an output PNG path. The test checks the five tab controls, three starters, and switching between Task, Tests, and Settings.

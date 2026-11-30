@@ -85,3 +85,88 @@ $('task').onkeydown = event => {
   $('task').value = ''; target.click();
 };
 locks(); action('Opening studio…', async () => { showProfile(await api.profile()); await recoveryStatus(); $('feedback').textContent = 'Open a Git repository to start.'; });
+
+
+// Orbit Studio navigation and starter actions. This layer delegates to the existing
+// reviewed desktop workflow rather than bypassing approval or source selection.
+const viewDescriptions = {
+  review: ['Review', 'Inspect source context, proposed patches, and Git changes before applying them.'],
+  tests: ['Tests', 'Run a project test command after explicitly approving its execution.'],
+  editor: ['Editor', 'Open and save a source file within your selected Git repository.'],
+  settings: ['Settings', 'Configure your model provider and secure credentials.']
+};
+function showStudioView(view) {
+  if (!['task', ...Object.keys(viewDescriptions)].includes(view)) return;
+  document.documentElement.dataset.view = view;
+  for (const tab of document.querySelectorAll('[data-view-target]')) {
+    const selected = tab.dataset.viewTarget === view;
+    tab.classList.toggle('active', selected);
+    if (selected) tab.setAttribute('aria-current','page');
+    else tab.removeAttribute('aria-current');
+  }
+  $('view-header').hidden = view === 'task';
+  if (view !== 'task') {
+    const [title, description] = viewDescriptions[view];
+    $('view-title').textContent = title;
+    $('view-description').textContent = description;
+  }
+  $('view-action').hidden = true;
+  if (view === 'settings') $('settings').open = true;
+  if (view === 'editor' && !hasWorkspace) {
+    $('view-action').textContent = 'Select folder';
+    $('view-action').hidden = false;
+    $('view-action').onclick = () => $('open').click();
+  } else if (view === 'editor' && $('editor-panel').hidden) {
+    $('view-action').textContent = 'Open source file';
+    $('view-action').hidden = false;
+    $('view-action').onclick = () => $('open-file').click();
+  } else if (view === 'review' && !hasWorkspace) {
+    $('view-action').textContent = 'Select folder';
+    $('view-action').hidden = false;
+    $('view-action').onclick = () => $('open').click();
+  }
+}
+document.querySelectorAll('[data-view-target]').forEach(tab => {
+  tab.addEventListener('click', () => showStudioView(tab.dataset.viewTarget));
+});
+$('folder-picker').onclick = () => $('open').click();
+document.querySelectorAll('.starter').forEach(starter => {
+  starter.addEventListener('click', () => {
+    $('task').value = starter.dataset.starter;
+    $('task').dispatchEvent(new Event('input', { bubbles: true }));
+    showStudioView('task');
+    $('task').focus();
+  });
+});
+$('composer-branch').onclick = () => {
+  if (!hasWorkspace) $('feedback').textContent = 'Select a Git repository first.';
+  else $('refresh').click();
+};
+$('composer-more').onclick = () => $('commands').click();
+$('composer-attachment').onclick = () => info('Attachments', 'This desktop patch workflow currently accepts tracked source files from a selected Git repository. Direct image attachments are not supported yet.');
+$('orbit-trigger').onclick = () => {
+  const tip = $('orbit-tip');
+  tip.textContent = busy ? $('feedback').textContent
+    : !hasWorkspace ? 'Select a Git repository, then describe your task.'
+    : contextReady ? 'Your source context is ready. Review it before sending.'
+    : 'I can help with code review, patch planning, and tests. Changes need approval.';
+  tip.hidden = false;
+  clearTimeout(window.orbitTipTimer);
+  window.orbitTipTimer = setTimeout(() => { tip.hidden = true; }, 4700);
+};
+$('providers').onclick = $('badge').onclick = () => showStudioView('settings');
+const previousShowReport = showReport;
+showReport = function(report) {
+  previousShowReport(report);
+  if (report) {
+    const label = $('selected-workspace');
+    label.textContent = report.root.split(/[\\/]/).filter(Boolean).at(-1) || report.root;
+    $('folder-picker').title = report.root;
+  }
+};
+const previousCatWorking = window.catWorking;
+window.catWorking = function(value) {
+  previousCatWorking?.(value);
+  document.documentElement.classList.toggle('orbit-working',Boolean(value));
+};
+document.documentElement.dataset.view = 'task';
