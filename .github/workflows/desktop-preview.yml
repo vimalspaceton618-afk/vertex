@@ -42,6 +42,28 @@ jobs:
       - name: Verify live window capture
         run: npm run test:window-preview
         working-directory: desktop
+        env:
+          VERTEX_PREVIEW_RECORDING: ${{ runner.temp }}/vertex-preview-frames
+      - name: Render Windows test snapshot
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: Pillow==12.2.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python desktop/window-preview-evidence.py "$env:RUNNER_TEMP/vertex-preview-frames" "$env:RUNNER_TEMP/Vertex-Windows-Preview.gif"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $gif = "$env:RUNNER_TEMP/Vertex-Windows-Preview.gif"
+          Write-Output "::group::Synthetic fixture snapshot bytes"
+          Write-Output "VERTEX_GIF_SHA256 $((Get-FileHash -Algorithm SHA256 -LiteralPath $gif).Hash)"
+          $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes($gif))
+          for ($i = 0; $i -lt $encoded.Length; $i += 2048) {
+            Write-Output "VERTEX_GIF_CHUNK $($encoded.Substring($i, [Math]::Min(2048, $encoded.Length - $i)))"
+          }
+          Write-Output "::endgroup::"
+      - name: Publish Windows test snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: vertex-windows-preview-gif
+          path: ${{ runner.temp }}/Vertex-Windows-Preview.gif
+          if-no-files-found: error
       - run: npm run make
         if: github.event_name == 'push'
         working-directory: desktop

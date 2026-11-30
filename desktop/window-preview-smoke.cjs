@@ -3,7 +3,7 @@ const { app, BrowserWindow } = require('electron');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { mkdir, mkdtemp, readFile, rm } = require('node:fs/promises');
+const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const { setTimeout: wait } = require('node:timers/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -23,6 +23,9 @@ async function run() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'vertex-window-preview-'));
   const profile = path.join(root, 'studio-profile');
   await mkdir(profile);
+  const recording = process.env.VERTEX_PREVIEW_RECORDING;
+  const frames = [];
+  if (recording) await mkdir(recording, { recursive: true });
   app.setPath('userData', profile);
   const fixture = spawn(process.execPath, [path.join(__dirname, 'window-preview-fixture.cjs'), root],
     { stdio: 'inherit' });
@@ -52,11 +55,22 @@ async function run() {
     }, 'Vertex Studio');
     const evaluate = code => win.webContents.executeJavaScript(code);
     const status = () => evaluate("document.getElementById('window-preview-status').textContent");
+    const snapshot = async (caption, holdMs = 1050) => {
+      if (!recording) return;
+      const file = 'frame-' + String(frames.length + 1).padStart(2, '0') + '.png';
+      const image = await win.capturePage();
+      assert.ok(!image.isEmpty(), 'Vertex Studio returned an empty screenshot.');
+      await writeFile(path.join(recording, file), image.toPNG());
+      frames.push({ file, caption, holdMs });
+    };
     const selectFixture = async () => {
       win.focus();
       await evaluate("document.getElementById('computer-use').click()");
       await waitFor(() => evaluate(`Array.from(document.getElementById('window-preview-source').options)
         .some(option => option.textContent === ${JSON.stringify(title)})`), 'fixture in the window picker');
+      const choices = await evaluate(`Array.from(
+        document.getElementById('window-preview-source').options, option => option.value).filter(Boolean)`);
+      assert.ok(choices.every(id => /^window:\d+:0$/.test(id)), 'The picker must only offer application windows.');
       await evaluate(`{
         const source = document.getElementById('window-preview-source');
         source.value = Array.from(source.options).find(option => option.textContent === ${JSON.stringify(title)}).value;
@@ -64,11 +78,7 @@ async function run() {
       }`);
     };
 
-    await selectFixture();
-    await evaluate("document.getElementById('window-preview-start').click()");
-    assert.equal(await evaluate("document.querySelector('#window-preview-video').srcObject"), null,
-      'A scripted click must not start capture.');
-    const { x, y } = await evaluate(`(() => {
+    await evaluate(`(() => {
       const requestCapture = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getDisplayMedia = async constraints => {
         try {
@@ -78,27 +88,45 @@ async function run() {
           throw error;
         }
       };
-      const rect = document.getElementById('window-preview-start').getBoundingClientRect();
-      return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
     })()`);
-    for (const type of ['mouseDown', 'mouseUp']) {
-      win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
-    }
-    await waitFor(async () => {
-      const label = await status();
-      if (/could not be captured|no video arrived/i.test(label)) {
-        throw new Error((await evaluate('window.fixtureCaptureError')) || label);
+    const startPreview = async () => {
+      const { x, y } = await evaluate(`(() => {
+        const rect = document.getElementById('window-preview-start').getBoundingClientRect();
+        return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+      })()`);
+      for (const type of ['mouseDown', 'mouseUp']) {
+        win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
       }
-      return label === 'Preview active';
-    }, 'live video', 12_000);
+      await waitFor(async () => {
+        const label = await status();
+        if (/could not be captured|no video arrived/i.test(label)) {
+          throw new Error((await evaluate('window.fixtureCaptureError')) || label);
+        }
+        return label === 'Preview active';
+      }, 'live video', 12_000);
+      const track = await evaluate(`(() => {
+        const stream = document.getElementById('window-preview-video').srcObject;
+        window.fixturePreviewTrack = stream.getVideoTracks()[0];
+        return { video: stream.getVideoTracks().length, audio: stream.getAudioTracks().length };
+      })()`);
+      assert.deepEqual(track, { video: 1, audio: 0 });
+    };
+    const assertStopped = () => waitFor(() => evaluate(`
+      !document.getElementById('window-preview').open &&
+      document.querySelector('#window-preview-video').srcObject === null &&
+      window.fixturePreviewTrack.readyState === 'ended'
+    `), 'the dialog to close and its video track to end', 3_000);
 
-    const track = await evaluate(`(() => {
-      const stream = document.getElementById('window-preview-video').srcObject;
-      window.fixturePreviewTrack = stream.getVideoTracks()[0];
-      return { video: stream.getVideoTracks().length, audio: stream.getAudioTracks().length };
-    })()`);
-    assert.deepEqual(track, { video: 1, audio: 0 });
-
+    await selectFixture();
+    await snapshot('1. Selected one fixture window');
+    await evaluate("document.getElementById('window-preview-start').click()");
+    assert.ok(await evaluate(`
+      document.querySelector('#window-preview-video').srcObject === null &&
+      !document.getElementById('window-preview-start').disabled
+    `),
+      'A scripted click must not start capture.');
+    await snapshot('2. Scripted start was rejected');
+    await startPreview();
     const seen = new Set();
     await waitFor(async () => {
       const [r, g, b] = await evaluate(`(() => {
@@ -109,18 +137,41 @@ async function run() {
         context.drawImage(video, video.videoWidth / 2, video.videoHeight / 2, 1, 1, 0, 0, 1, 1);
         return Array.from(context.getImageData(0, 0, 1, 1).data);
       })()`);
-      if (b > r + 70 && b > g + 60) seen.add('blue');
-      if (r > b + 100 && r > g + 70) seen.add('orange');
+      const color = b > r + 70 && b > g + 60 ? 'blue'
+        : r > b + 100 && r > g + 70 ? 'orange' : undefined;
+      if (color && !seen.has(color)) {
+        seen.add(color);
+        await snapshot('3. Live video, no audio', 780);
+      }
       return seen.size === 2;
     }, 'both fixture colors in captured frames');
 
+    const [width, height] = win.getSize();
+    const previousWidth = await evaluate('window.innerWidth');
+    const frameCount = () => evaluate(
+      "document.getElementById('window-preview-video').getVideoPlaybackQuality().totalVideoFrames");
+    const beforeResize = await frameCount();
+    win.setSize(width + 60, height + 40);
+    await waitFor(async () => (await evaluate('window.innerWidth')) !== previousWidth &&
+      (await frameCount()) > beforeResize, 'video frames after resizing Vertex Studio');
+    assert.equal(await status(), 'Preview active');
+    await snapshot('4. Video continued after resizing Studio', 1100);
+    win.setSize(width, height);
+    await waitFor(async () => (await evaluate('window.innerWidth')) === previousWidth, 'Studio size to restore');
+
     await evaluate("document.getElementById('window-preview-close').click()");
-    assert.deepEqual(await evaluate(`[
-      document.getElementById('window-preview').open,
-      document.querySelector('#window-preview-video').srcObject,
-      window.fixturePreviewTrack.readyState,
-    ]`), [false, null, 'ended']);
-    console.log('PASS: captured live Windows fixture frames, rejected a scripted start, and stopped the video track.');
+    await assertStopped();
+    await snapshot('5. Stop and close ended the video track');
+    await selectFixture();
+    await startPreview();
+    await snapshot('6. Preview restarted in a new session', 800);
+    for (const type of ['keyDown', 'keyUp']) {
+      win.webContents.sendInputEvent({ type, keyCode: 'Escape' });
+    }
+    await assertStopped();
+    await snapshot('PASS: Escape ended the restarted preview', 2000);
+    if (recording) await writeFile(path.join(recording, 'frames.json'), JSON.stringify(frames));
+    console.log('PASS: window-only picker, scripted start denied, both live colors, no audio, resize, Stop, restart, and Escape.');
   } finally {
     clearTimeout(timeout);
     fixture.kill();

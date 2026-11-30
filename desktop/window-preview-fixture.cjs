@@ -17,9 +17,14 @@ app.whenReady().then(async () => {
     <!doctype html>
     <title>${title}</title>
     <style>
-      body { background: #1f4db4; animation: cycle 2s steps(1) infinite; }
+      body {
+        background: #1f4db4; color: #fff; padding: 14px;
+        font: 600 18px system-ui, sans-serif;
+        animation: cycle 2s steps(1) infinite;
+      }
       @keyframes cycle { 50% { background: #dc531d; } }
     </style>
+    <body>Vertex capture fixture</body>
   `));
   window.showInactive();
   writeFileSync(join(fixtureDirectory, 'fixture-ready.txt'), title, { flag: 'wx' });
