@@ -12,6 +12,10 @@ function baseURL(value = defaultBase) {
   return url.href.replace(/\/+$/, '');
 }
 
+function isModelId(model) {
+  return typeof model === 'string' && /^[\w./:-]{1,200}$/.test(model);
+}
+
 function profileStore(file, encryption) {
   async function read() {
     try { return JSON.parse(await fs.readFile(file, 'utf8')); }
@@ -27,7 +31,7 @@ function profileStore(file, encryption) {
     async load() { return publicFields(await read()); },
     async save({ base, model, key, forget }) {
       base = baseURL(base);
-      if (!/^[\w./:-]{1,200}$/.test(model)) throw new Error('Enter a model ID.');
+      if (!isModelId(model)) throw new Error('Enter a model ID.');
       const old = await read();
       const profile = { base, model };
       if (key) {
@@ -49,4 +53,4 @@ function profileStore(file, encryption) {
     }
   };
 }
-module.exports = { defaultBase, baseURL, profileStore };
+module.exports = { defaultBase, baseURL, isModelId, profileStore };

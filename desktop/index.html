@@ -17,11 +17,11 @@
 <header class="studio-nav" aria-label="Vertex Studio navigation">
   <div class="studio-brand"><span class="brand-chevron" aria-hidden="true"><svg viewBox="0 0 34 30" width="35" height="30"><path d="M2 4h9l9 13 6-8h7L20 28h-5Z" fill="url(#vertex-copper)"/><defs><linearGradient id="vertex-copper" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e4a47e"/><stop offset="1" stop-color="#af6245"/></linearGradient></defs></svg></span><span class="studio-brand-bold">Vertex</span><span class="studio-brand-light">Studio</span></div>
   <nav class="studio-tabs" aria-label="Studio views">
-    <button type="button" id="nav-task" class="studio-tab active" data-view-target="task" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg><span>Task</span></button>
-    <button type="button" id="nav-review" class="studio-tab" data-view-target="review"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Review</span></button>
-    <button type="button" id="nav-tests" class="studio-tab" data-view-target="tests"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6L5 18a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3L14 9V3"/><path d="M8 16h8"/></svg><span>Tests</span></button>
-    <button type="button" id="nav-editor" class="studio-tab" data-view-target="editor"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"/></svg><span>Editor</span></button>
-    <button type="button" id="nav-settings" class="studio-tab" data-view-target="settings"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.6 2.3 2 .8 2.1-1.2 2.8 2.8-1.2 2.1.8 2L23 11v4l-2.3.6-.8 2 1.2 2.1-2.8 2.8-2.1-1.2-2 .8L14 23h-4l-.6-2.3-2-.8-2.1 1.2-2.8-2.8 1.2-2.1-.8-2L1 15v-4l2.3-.6.8-2L2.9 6.3l2.8-2.8 2.1 1.2 2-.8z" transform="translate(0,-1) scale(.96)"/></svg><span>Settings</span></button>
+    <button type="button" id="nav-task" aria-label="Task" class="studio-tab active" data-view-target="task" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg><span>Task</span></button>
+    <button type="button" id="nav-review" aria-label="Review" class="studio-tab" data-view-target="review"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Review</span></button>
+    <button type="button" id="nav-tests" aria-label="Tests" class="studio-tab" data-view-target="tests"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6L5 18a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3L14 9V3"/><path d="M8 16h8"/></svg><span>Tests</span></button>
+    <button type="button" id="nav-editor" aria-label="Editor" class="studio-tab" data-view-target="editor"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18"/></svg><span>Editor</span></button>
+    <button type="button" id="nav-settings" aria-label="Settings" class="studio-tab" data-view-target="settings"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.6 2.3 2 .8 2.1-1.2 2.8 2.8-1.2 2.1.8 2L23 11v4l-2.3.6-.8 2 1.2 2.1-2.8 2.8-2.1-1.2-2 .8L14 23h-4l-.6-2.3-2-.8-2.1 1.2-2.8-2.8 1.2-2.1-.8-2L1 15v-4l2.3-.6.8-2L2.9 6.3l2.8-2.8 2.1 1.2 2-.8z" transform="translate(0,-1) scale(.96)"/></svg><span>Settings</span></button>
   </nav><div class="studio-window-space" aria-hidden="true"></div>
 </header>
   <aside class="sidebar" aria-label="Vertex navigation">
@@ -41,7 +41,6 @@
       <div class="nav-label">WORKSPACE TOOLS</div>
       <button id="open-file" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">⌘</span> Source editor</button>
       <button id="providers" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">◇</span> Model provider</button>
-      <button id="computer-use" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">▣</span> Computer Use</button>
       <button id="commands" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">/</span> Slash commands</button>
       <button id="about" class="sidebar-action"><span class="tool-symbol" aria-hidden="true">ⓘ</span> About Vertex</button>
     </nav>
@@ -157,7 +156,7 @@
   </main>
 </div>
 
-<dialog id="info" aria-labelledby="info-title"><h2 id="info-title"></h2><p id="info-body"></p><div class="dialog-actions"><button id="dismiss" class="primary">Close</button></div></dialog>
+<dialog id="info" aria-labelledby="info-title"><h2 id="info-title"></h2><p id="info-body"></p><div class="dialog-actions"><button id="computer-use" type="button" hidden>Computer Use</button><button id="dismiss" class="primary">Close</button></div></dialog>
 <dialog id="window-preview" aria-labelledby="window-preview-title">
   <h2 id="window-preview-title">Computer Use</h2>
   <label for="window-preview-source">Choose a window to preview</label>

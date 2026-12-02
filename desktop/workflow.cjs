@@ -25,10 +25,10 @@ function contextFor(sources) {
 function planEdits(sources, response) {
   let data;
   try { data = JSON.parse(response); } catch { throw new Error('The model returned invalid JSON. Generate a fresh proposal.'); }
-  if (!Array.isArray(data.edits) || !data.edits.length || data.edits.length > 12) throw new Error('The model must propose 1–12 file edits.');
+  if (!Array.isArray(data?.edits) || !data.edits.length || data.edits.length > 12) throw new Error('The model must propose 1–12 file edits.');
   const seen = new Set();
   return data.edits.map(item => {
-    const snapshot = sources.find(source => source.name === item.path);
+    const snapshot = sources.find(source => source.name === item?.path);
     if (!snapshot || seen.has(item.path)) throw new Error('Each edit must target a different reviewed context file.');
     seen.add(item.path);
     return { snapshot, edit: previewEdit(snapshot.text, JSON.stringify(item)) };
@@ -53,10 +53,11 @@ async function recover(file) {
   if (!journal || journal.state === 'complete' || journal.state === 'recovered') return { conflicts: [] };
   const conflicts = [];
   for (const entry of [...journal.entries].reverse()) {
+    if (journal.version === 2 && !entry.replacementId) continue;
     try {
       const current = await readSource(journal.root, join(journal.root, entry.name));
       if (current.text === entry.before) continue;
-      if (current.text !== entry.after) { conflicts.push(entry.name); continue; }
+      if (current.text !== entry.after || (journal.version === 2 && current.id !== entry.replacementId)) { conflicts.push(entry.name); continue; }
       await applyEdit(current, { updated: entry.before });
     } catch { conflicts.push(entry.name); }
   }
@@ -69,10 +70,16 @@ async function applyPlan(plan, journalFile, apply = applyEdit) {
   const old = await loadJournal(journalFile);
   if (old && !['complete', 'recovered'].includes(old.state)) throw new Error('Recover the interrupted patch before applying another.');
   await assertFresh(plan);
-  const journal = { root: plan[0].snapshot.root, state: 'applying', entries: plan.map(({snapshot, edit}) => ({ name: snapshot.name, before: snapshot.text, after: edit.updated })) };
+  const journal = { version: 2, root: plan[0].snapshot.root, state: 'applying', entries: plan.map(({snapshot, edit}) => ({ name: snapshot.name, before: snapshot.text, after: edit.updated })) };
   await saveJournal(journalFile, journal);
   try {
-    for (const entry of plan) await apply(entry.snapshot, entry.edit);
+    for (const [index, entry] of plan.entries()) {
+      await apply(entry.snapshot, entry.edit, async replacementId => {
+        // The temporary file keeps this identity when renamed over the reviewed path.
+        journal.entries[index].replacementId = replacementId;
+        await saveJournal(journalFile, journal);
+      });
+    }
     journal.state = 'complete';
     await saveJournal(journalFile, journal);
   } catch (error) {

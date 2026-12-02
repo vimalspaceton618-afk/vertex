@@ -81,7 +81,7 @@ if (!ownsInstance) {
     ipcMain.handle('window-preview:clear', event => {
       if (trusted(event)) preview?.clear();
     });
-    const { readSource, previewEdit, applyEdit } = require('./workspace-edit.cjs');
+    const { readSource, applyEdit } = require('./workspace-edit.cjs');
     const workflow = require('./workflow.cjs');
     const { runTest } = require('./test-runner.cjs');
     const { proposeWorkspace } = require('./deepseek.cjs');
@@ -90,7 +90,6 @@ if (!ownsInstance) {
     let selected = [];
     let plan;
     let source;
-    let pending;
     let busy = false;
     function register(name, handler) {
       ipcMain.handle(name, async (event, input) => {
@@ -128,7 +127,6 @@ if (!ownsInstance) {
       workspace = report.root;
       discovered = []; selected = []; plan = undefined;
       source = undefined;
-      pending = undefined;
       return report;
     });
     ipcMain.handle('review:refresh', event => {
@@ -137,19 +135,21 @@ if (!ownsInstance) {
     });
     register('agent:discover', async input => {
       if (!workspace) throw new Error('Open a repository first.');
-      plan = undefined; selected = [];
+      plan = undefined; selected = []; discovered = [];
       discovered = await workflow.discover(workspace, input?.task);
       return discovered.map(({name, text}) => ({ name, text }));
     });
     register('agent:context', async names => {
-      plan = undefined;
+      plan = undefined; selected = [];
       if (!Array.isArray(names) || new Set(names).size !== names.length) throw new Error('Select context files.');
-      selected = names.map(name => {
+      const files = names.map(name => {
         const file = discovered.find(file => file.name === name);
         if (!file) throw new Error('Rediscover context first.');
         return file;
       });
-      return workflow.contextFor(selected);
+      const context = workflow.contextFor(files);
+      selected = files;
+      return context;
     });
     register('agent:propose', async input => {
       plan = undefined;

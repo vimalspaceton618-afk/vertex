@@ -33,7 +33,8 @@ body{min-width:760px;background:radial-gradient(ellipse at 14% 46%,#342924 0,tra
 .orbit-robot{width:140px;height:153px;overflow:visible;filter:drop-shadow(0 16px 13px rgba(0,0,0,.26));animation:orbit-float 4.2s ease-in-out infinite}
 .orbit-working .orbit-robot{animation:orbit-float 1s ease-in-out infinite}
 @keyframes orbit-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-.orbit-copy{margin-bottom:20px}\n.orbit-copy h1{font-size:35px;font-weight:580;letter-spacing:-.9px;line-height:1.2}
+.orbit-copy{margin-bottom:20px}
+.orbit-copy h1{font-size:35px;font-weight:580;letter-spacing:-.9px;line-height:1.2}
 .orbit-copy p{font-size:23px;letter-spacing:-.3px;line-height:1.45;margin-top:4px;white-space:nowrap;color:#b8a49c}
 #orbit-tip{display:block;max-width:640px;color:#e2a581;font-size:12px;position:absolute;z-index:2;background:#3d2c27;padding:8px 11px;border-radius:8px;box-shadow:0 7px 25px #18111088}
 #orbit-tip[hidden]{display:none}

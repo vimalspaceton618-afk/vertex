@@ -29,3 +29,14 @@ test('local compatible model uses configured path without an authorization heade
     return Response.json({choices:[{message:{content:'{"edits":[]}'}}]});
   });
 });
+
+test('missing or non-string model IDs cannot be saved or sent to a provider', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'vertex-model-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const store = profileStore(path.join(dir, 'profile.json'), {});
+  for (const model of [undefined, null, 123, ['local/code']]) {
+    const input = { base: 'http://localhost:1234', model, task: 'fix', context: 'source' };
+    await assert.rejects(store.save(input), /model ID/);
+    await assert.rejects(proposeWorkspace(input, () => assert.fail('Unexpected provider request')), /model ID/);
+  }
+});

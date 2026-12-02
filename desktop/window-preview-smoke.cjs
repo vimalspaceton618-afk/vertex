@@ -65,6 +65,8 @@ async function run() {
     };
     const selectFixture = async () => {
       win.focus();
+      await evaluate("document.getElementById('composer-more').click()");
+      assert.equal(await evaluate("document.getElementById('computer-use').checkVisibility()"), true);
       await evaluate("document.getElementById('computer-use').click()");
       await waitFor(() => evaluate(`Array.from(document.getElementById('window-preview-source').options)
         .some(option => option.textContent === ${JSON.stringify(title)})`), 'fixture in the window picker');

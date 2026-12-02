@@ -5,6 +5,10 @@ const { dirname, extname, isAbsolute, join, relative, resolve, sep } = require('
 const sourceExtensions = new Set('.js .jsx .cjs .mjs .ts .tsx .cts .mts .py .rs .go .c .cpp .h .hpp .java .cs .html .css .md'.split(' '));
 const maxBytes = 24_000;
 
+function fileIdentity(stat) {
+  return stat.dev + ':' + stat.ino;
+}
+
 async function readSource(workspace, file) {
   const root = await realpath(workspace);
   const name = relative(resolve(workspace), resolve(file));
@@ -15,26 +19,26 @@ async function readSource(workspace, file) {
   }
   file = join(root, name);
   if (await realpath(file) !== file) throw new Error('Linked source paths are unsupported.');
-  const before = await lstat(file);
-  if (!before.isFile() || before.nlink !== 1 || before.size > maxBytes) {
+  const before = await lstat(file, { bigint: true });
+  if (!before.isFile() || before.nlink !== 1n || before.size > maxBytes) {
     throw new Error('Select a regular source file under 24 KB.');
   }
   const handle = await open(file, 'r');
   try {
-    const stat = await handle.stat();
-    if (stat.ino !== before.ino || stat.dev !== before.dev || stat.nlink !== 1) {
+    const stat = await handle.stat({ bigint: true });
+    if (stat.ino !== before.ino || stat.dev !== before.dev || stat.nlink !== 1n) {
       throw new Error('The selected source path changed.');
     }
     const buffer = Buffer.alloc(maxBytes + 1);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-    const after = await handle.stat();
-    if (bytesRead > maxBytes || bytesRead !== after.size || after.mtimeMs !== stat.mtimeMs ||
+    const after = await handle.stat({ bigint: true });
+    if (bytesRead > maxBytes || BigInt(bytesRead) !== after.size || after.mtimeNs !== stat.mtimeNs ||
         buffer.subarray(0, bytesRead).includes(0) ||
         await realpath(file) !== join(root, name)) {
       throw new Error('The file changed or is not a supported text file.');
     }
     const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, bytesRead));
-    return { root, name, file, text, stat };
+    return { root, name, file, text, stat, id: fileIdentity(stat) };
   } finally {
     await handle.close();
   }
@@ -64,7 +68,7 @@ function previewEdit(source, response) {
   return { find, replacement, updated, summary: typeof data.summary === 'string' ? data.summary.slice(0, 2000) : '' };
 }
 
-async function applyEdit(snapshot, edit) {
+async function applyEdit(snapshot, edit, recordReplacement) {
   const assertUnchanged = async () => {
     const current = await readSource(snapshot.root, snapshot.file);
     if (current.text !== snapshot.text || current.stat.ino !== snapshot.stat.ino ||
@@ -74,11 +78,13 @@ async function applyEdit(snapshot, edit) {
   };
   await assertUnchanged();
   const temp = join(dirname(snapshot.file), '.vertex-edit-' + randomUUID());
-  const handle = await open(temp, 'wx', snapshot.stat.mode & 0o777);
+  const mode = Number(snapshot.stat.mode & 0o777n);
+  const handle = await open(temp, 'wx', mode);
   try {
     try {
-      await handle.chmod(snapshot.stat.mode & 0o777);
+      await handle.chmod(mode);
       await handle.writeFile(edit.updated, 'utf8');
+      if (recordReplacement) await recordReplacement(fileIdentity(await handle.stat({ bigint: true })));
     } finally {
       await handle.close();
     }
