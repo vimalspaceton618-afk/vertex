@@ -50,6 +50,8 @@
   }
 
   document.querySelector('#computer-use').addEventListener('click', () => {
+    const toolsDialog = document.querySelector('#info');
+    if (toolsDialog.open) toolsDialog.close();
     dialog.showModal();
     void listWindows();
   });

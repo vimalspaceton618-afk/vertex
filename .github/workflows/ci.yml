@@ -29,11 +29,6 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Report dependency advisories
-        shell: bash
-        run: |
-          npm audit --json > "$RUNNER_TEMP/npm-audit.json" || true
-          node -e 'const a = require(process.env.RUNNER_TEMP + "/npm-audit.json"); console.log(JSON.stringify({metadata: a.metadata?.vulnerabilities, vulnerabilities: Object.entries(a.vulnerabilities || {}).map(([name, v]) => ({name, severity: v.severity, isDirect: v.isDirect, via: (v.via || []).map(x => typeof x === "string" ? x : x.name), fixAvailable: v.fixAvailable}))}, null, 2))'
       - name: Desktop workflow regressions
         run: npm --prefix desktop test
       - name: Build and test
@@ -43,10 +38,10 @@ jobs:
         run: |
           npm pack --dry-run --json --ignore-scripts > "$RUNNER_TEMP/npm-pack.json"
           node -e 'const p = JSON.parse(require("node:fs").readFileSync(process.env.RUNNER_TEMP + "/npm-pack.json", "utf8"))[0]; const files = new Set((p.files || []).map(f => f.path)); const required = ["package.json", "README.md", "dist/cli.js"]; const missing = required.filter(f => !files.has(f)); if (missing.length) { console.error("CLI package is missing required files:", missing); process.exit(1); } console.log("npm package entrypoint verified:", p.name, p.version, "with", files.size, "files");'
-      - name: Fail on high or critical dependency advisories
-        shell: bash
-        run: |
-          node -e 'const a = require(process.env.RUNNER_TEMP + "/npm-audit.json"); const v = a.metadata?.vulnerabilities || {}; console.log("Dependency security gate:", JSON.stringify(v)); if ((v.high || 0) > 0 || (v.critical || 0) > 0) process.exit(1)'
+      - name: Check CLI dependency advisories
+        run: npm audit --audit-level=high
+      - name: Check desktop dependency advisories
+        run: npm --prefix desktop audit --audit-level=high
 
   windows-build-and-test:
     name: Windows Node 24 build and test

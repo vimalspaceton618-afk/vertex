@@ -31,14 +31,20 @@ const { execFileSync } = require('node:child_process');
   for(let i=0;i<100;i++){ win=BrowserWindow.getAllWindows()[0]; if(win && !win.webContents.isLoading()) break; await wait(100); }
   const evaluate = code => win.webContents.executeJavaScript(code);
   async function idle() { for(let i=0;i<200;i++){ if(await evaluate("!document.getElementById('open').disabled")) return; await wait(50); } throw new Error('UI operation timed out'); }
-  async function click(id){ await evaluate(`document.getElementById('${id}').click()`); await idle(); }
+  async function click(id) {
+    const control = `document.getElementById(${JSON.stringify(id)})`;
+    assert.equal(await evaluate(`${control}.checkVisibility() && !${control}.disabled`), true, id + ' must be visible and enabled');
+    await evaluate(`${control}.click()`);
+    await idle();
+  }
   await idle();
   assert.equal(await evaluate("document.documentElement.dataset.view"), 'task');
   assert.equal(await evaluate("document.querySelectorAll('.studio-tab').length"), 5);
   assert.equal(await evaluate("document.querySelectorAll('.starter').length"), 3);
   await evaluate("document.querySelector('.starter').click()");
   assert.match(await evaluate("document.getElementById('task').value"), /VERTEX\.md/);
-  await evaluate("document.getElementById('nav-tests').click()");
+  await click('nav-tests');
+  assert.equal(await evaluate("document.getElementById('view-action').innerText"), 'Select folder');
   assert.equal(await evaluate("document.documentElement.dataset.view"),'tests');
   await evaluate("document.getElementById('nav-settings').click()");
   assert.equal(await evaluate("document.getElementById('settings').open"),true);
@@ -52,6 +58,7 @@ const { execFileSync } = require('node:child_process');
   await evaluate("document.getElementById('task').value='/about';document.getElementById('task').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
   assert.equal(await evaluate("document.getElementById('info').open"),true);
   await click('dismiss');
+  await click('composer-more');
   await click('computer-use');
   for (let i = 0; i < 100; i++) {
     if (await evaluate("!document.getElementById('window-preview-refresh').disabled")) break;
@@ -63,18 +70,30 @@ const { execFileSync } = require('node:child_process');
   assert.equal(await evaluate("document.getElementById('window-preview-start').disabled"), true);
   await click('window-preview-close');
   assert.equal(await evaluate("document.getElementById('window-preview').open"), false);
+  await click('nav-settings');
   await evaluate("document.getElementById('api-key').value='fixture-key'");
   await click('save-provider');
   assert.equal(await evaluate("document.getElementById('api-key').placeholder"),'Saved in Windows');
+  await click('nav-task');
   assert.equal(await evaluate("!document.getElementById('discover').disabled"), true);
   await click('discover'); // Without a repository, Ask must open the folder picker.
   dialog.showOpenDialog = async () => ({canceled:false,filePaths:[path.join(root,'math.cjs')]});
-  await click('open-file');
+  await click('composer-branch');
+  assert.equal(await evaluate("document.getElementById('status').checkVisibility()"), true);
+  await click('nav-editor');
+  assert.equal(await evaluate("document.getElementById('view-action').innerText"), 'Open source file');
+  await click('view-action');
+  assert.equal(await evaluate("document.getElementById('view-action').innerText"), 'Open another file');
+  await click('nav-task');
+  await evaluate("document.getElementById('task').value='/edit';document.getElementById('task').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))");
+  await idle();
+  assert.equal(await evaluate("document.getElementById('editor').checkVisibility()"), true);
   assert.equal(await evaluate("document.getElementById('filename').textContent"), 'math.cjs',
     await evaluate("document.getElementById('feedback').textContent"));
   await evaluate("document.getElementById('editor').value += '// reviewed\\n'");
   await click('save-file');
   assert.match(await fs.readFile(path.join(root,'math.cjs'),'utf8'), /reviewed/);
+  await click('nav-task');
   await evaluate("document.getElementById('task').value='Correct addition and its test'");
   await click('discover');
   await evaluate("document.querySelectorAll('#files input').forEach(el=>{el.checked=true;el.dispatchEvent(new Event('change'))})");
@@ -88,6 +107,7 @@ const { execFileSync } = require('node:child_process');
   dialog.showMessageBox = async () => ({ response:1 });
   await click('apply');
   assert.match(await fs.readFile(path.join(root,'math.cjs'),'utf8'),/a\+b/);
+  await click('nav-tests');
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#applied-files li'), item => item.textContent).sort()"), ['math.cjs', 'math.test.cjs']);
   assert.match(await evaluate("document.getElementById('check-status').textContent"), /No checks run/);
   await evaluate("document.getElementById('command').value='node math.test.cjs'");

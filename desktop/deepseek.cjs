@@ -1,11 +1,11 @@
-const { baseURL } = require('./provider.cjs');
+const { baseURL, isModelId } = require('./provider.cjs');
 const models = new Set(['deepseek-flash', 'deepseek-v4-pro']);
 
 async function requestCoding({ key, model, task, context, base }, request, system, json = false) {
   const endpoint = baseURL(base);
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(endpoint).hostname);
   if (!(local && !key) && (typeof key !== 'string' || !/^[!-~]{1,512}$/.test(key))) throw new Error('Enter a valid provider API key.');
-  if (base === undefined ? !models.has(model) : !/^[\w./:-]{1,200}$/.test(model)) throw new Error('Choose a supported model ID.');
+  if (base === undefined ? !models.has(model) : !isModelId(model)) throw new Error('Choose a supported model ID.');
   if (typeof task !== 'string' || !task.trim() || task.length > 4000) throw new Error('Enter a task of up to 4,000 characters.');
   if (typeof context !== 'string' || !context.trim() || context.length > 32000) throw new Error('Paste up to 32,000 characters of relevant source code.');
 

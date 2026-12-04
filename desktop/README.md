@@ -14,7 +14,7 @@ Use Open source file to edit an existing supported file in the selected reposito
 
 ## Recovery
 
-Vertex checks every source snapshot before any write, then checks each file again before replacement. Original and proposed contents are recorded in `patch-recovery.json` in Electron's user-data directory before applying. On a write failure, already applied files are restored when they still contain the proposed content. Concurrently changed files are preserved and reported for manual recovery. A failed rollback blocks subsequent patches until resolved. On restart, the desktop offers recovery of interrupted work. The journal contains source code but no API key. Keep it until recovery is complete; successful or recovered journals are replaced by the next application.
+Vertex checks every source snapshot before any write, then checks each file again before replacement. Original and proposed contents are recorded in `patch-recovery.json` in Electron's user-data directory before applying. Before each replacement, Vertex records its file identity. Recovery restores a file when its identity and contents match the recorded replacement. Concurrently changed files are preserved and reported for manual recovery. A failed rollback blocks subsequent patches until resolved. On restart, the desktop offers recovery of interrupted work. The journal contains source code but no API key. Keep it until recovery is complete; successful or recovered journals are replaced by the next application.
 
 This is recovery across multiple individually atomic file replacements, not an atomic filesystem transaction. External editors should remain idle during application. Newly created/deleted files and automated test-failure repair are not supported yet.
 
@@ -28,7 +28,7 @@ Dependency-free desktop regression checks:
 npm --prefix desktop test
 ```
 
-On Windows, choose **Computer Use**, select an application window, and start the preview. The status becomes **Preview active** once a frame arrives. Use **Stop and close** or Escape to end the session.
+On Windows, open **More tools** in the task composer, choose **Computer Use**, select an application window, and start the preview. The status becomes **Preview active** once a frame arrives. Use **Stop and close** or Escape to end the session.
 
 The Windows desktop workflow also runs `npm --prefix desktop run test:window-preview`. This opens a synthetic app window, verifies that its changing pixels appear in the preview, and checks that stopping ends the video track.
 

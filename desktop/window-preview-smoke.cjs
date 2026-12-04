@@ -3,9 +3,8 @@ const { app, BrowserWindow } = require('electron');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
-const { mkdir, mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
+const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const { setTimeout: wait } = require('node:timers/promises');
-const os = require('node:os');
 const path = require('node:path');
 
 async function waitFor(check, description, timeoutMs = 10_000) {
@@ -20,7 +19,7 @@ async function waitFor(check, description, timeoutMs = 10_000) {
 
 async function run() {
   assert.equal(process.platform, 'win32', 'Live capture verification requires a Windows desktop session.');
-  const root = await mkdtemp(path.join(os.tmpdir(), 'vertex-window-preview-'));
+  const root = process.argv[2];
   const profile = path.join(root, 'studio-profile');
   await mkdir(profile);
   const recording = process.env.VERTEX_PREVIEW_RECORDING;
@@ -37,7 +36,6 @@ async function run() {
     console.error('Window preview smoke test exceeded its time limit.');
     app.exit(1);
   }, 50_000);
-  let win;
   try {
     require('./main.cjs');
     await app.whenReady();
@@ -48,14 +46,16 @@ async function run() {
         return '';
       });
     }, 'fixture window');
-    win = await waitFor(async () => {
+    const win = await waitFor(async () => {
       const window = BrowserWindow.getAllWindows()[0];
       return window && !window.webContents.isLoading() &&
         (await window.webContents.executeJavaScript('Boolean(window.vertexWindowPreview)')) && window;
     }, 'Vertex Studio');
     const evaluate = code => win.webContents.executeJavaScript(code);
+    await waitFor(() => evaluate("!document.getElementById('composer-more').disabled"), 'Studio controls');
     const status = () => evaluate("document.getElementById('window-preview-status').textContent");
     const snapshot = async (caption, holdMs = 1050) => {
+      console.log(caption);
       if (!recording) return;
       const file = 'frame-' + String(frames.length + 1).padStart(2, '0') + '.png';
       const image = await win.capturePage();
@@ -65,6 +65,8 @@ async function run() {
     };
     const selectFixture = async () => {
       win.focus();
+      await evaluate("document.getElementById('composer-more').click()");
+      assert.equal(await evaluate("document.getElementById('computer-use').checkVisibility()"), true);
       await evaluate("document.getElementById('computer-use').click()");
       await waitFor(() => evaluate(`Array.from(document.getElementById('window-preview-source').options)
         .some(option => option.textContent === ${JSON.stringify(title)})`), 'fixture in the window picker');
@@ -173,15 +175,11 @@ async function run() {
     if (recording) await writeFile(path.join(recording, 'frames.json'), JSON.stringify(frames));
     console.log('PASS: window-only picker, scripted start denied, both live colors, no audio, resize, Stop, restart, and Escape.');
   } finally {
-    clearTimeout(timeout);
     fixture.kill();
-    try {
-      await fixtureClosed;
-    } finally {
-      if (win && !win.isDestroyed()) win.destroy();
-      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    }
+    await fixtureClosed;
+    clearTimeout(timeout);
   }
+  await writeFile(path.join(root, 'passed'), 'ok');
 }
 
 run().then(() => app.exit(0), error => {

@@ -2,7 +2,7 @@ const api = window.vertexReview;
 const $ = id => document.getElementById(id);
 let hasWorkspace = false, contextReady = false, busy = false;
 function locks() {
-  document.querySelectorAll('button,input,textarea,select').forEach(el => { el.disabled = busy; });
+  document.querySelectorAll('.app-shell button, .app-shell input, .app-shell textarea, .app-shell select').forEach(el => { el.disabled = busy; });
   for (const id of ['refresh','test']) $(id).disabled = busy || !hasWorkspace;
   $('discover').disabled = busy;
   $('open-file').disabled = busy || !hasWorkspace;
@@ -20,6 +20,9 @@ function showReport(report) {
   hasWorkspace = true; $('workspace').textContent = report.root;
   for (const field of ['status','staged','unstaged']) $(field).textContent = report[field] || 'None';
   $('results').hidden = false;
+  $('selected-workspace').textContent = report.root.split(/[\\/]/).filter(Boolean).at(-1) || report.root;
+  $('folder-picker').title = report.root;
+  updateViewAction();
 }
 function showHandoff(files = []) {
   $('applied-files').replaceChildren();
@@ -57,12 +60,18 @@ $('open').onclick = () => action('Opening repository…', async () => {
   if (report) { $('editor-panel').hidden = true; showReport(report); invalidate(); $('context-panel').hidden = true; showHandoff(); }
   $('feedback').textContent = report ? 'Repository ready. Describe your task.' : 'Folder selection cancelled.';
 });
-$('refresh').onclick = () => action('Reading Git changes…', async () => { showReport(await api.refresh()); $('feedback').textContent = 'Workspace changes refreshed.'; });
+$('refresh').onclick = () => action('Reading Git changes…', async () => {
+  showReport(await api.refresh());
+  showStudioView('review');
+  $('results').open = true;
+  $('feedback').textContent = 'Workspace changes refreshed.';
+});
 $('task').oninput = () => { $('patch-panel').hidden = true; };
 $('discover').onclick = () => {
   if (!hasWorkspace) { $('open').click(); return; }
   return action('Discovering tracked source files…', async () => {
   invalidate();
+  $('context-panel').hidden = true;
   const files = await api.discover({ task: $('task').value });
   $('files').replaceChildren();
   files.forEach(file => {
