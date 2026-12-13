@@ -3,7 +3,7 @@ import test from 'node:test';
 import { themeOptions } from '../dist/terminal/theme-preference.js';
 import { themePetFrame } from '../dist/terminal/VertexPet.js';
 
-test('all six themes have distinct pet faces within the same animated sprite bounds', () => {
+test('all themes have distinct pet faces within the same animated sprite bounds', () => {
   const faces = new Set();
   for (const { name } of themeOptions) {
     const resting = themePetFrame(name, 0);

@@ -3,16 +3,17 @@ import { Box, Text } from 'ink';
 import wrapAnsi from 'wrap-ansi';
 import { icons } from './theme.js';
 import { useTerminalColors } from './ThemeContext.js';
-import { conversationTail, projectConversation, safeTerminalText } from './conversation.js';
+import { conversationTail, projectConversation, safeTerminalText, type ConversationLine } from './conversation.js';
 
 const inlineMarkup = /(`[^`\r\n]+`|\*\*[^*\r\n]+\*\*)/g;
 
-export const ConversationMessage = memo(function ConversationMessage({ content, role, width, previewRows, streamed }: {
+export const ConversationMessage = memo(function ConversationMessage({ content, role, width, previewRows, streamed, liveLines }: {
   content: string;
   role: 'user' | 'assistant';
   width: number;
   previewRows?: number;
   streamed?: boolean;
+  liveLines?: ConversationLine[];
 }) {
   const colors = useTerminalColors();
   if (!content) return null;
@@ -31,7 +32,7 @@ export const ConversationMessage = memo(function ConversationMessage({ content, 
     );
   }
 
-  const { lines } = projectConversation(content, previewRows !== undefined);
+  const lines = liveLines ?? projectConversation(content).lines;
   const visible = previewRows === undefined ? lines : conversationTail(lines, width, previewRows);
   if (!visible.length) return null;
   return (
@@ -39,7 +40,7 @@ export const ConversationMessage = memo(function ConversationMessage({ content, 
       {visible.map(({ text, kind }, index) => (
         <Box key={index}>
           <Text color={kind === 'error' ? colors.error : colors.accent}>
-            {kind === 'activity' || kind === 'error' || index === 0 ? prefix : ' '}{' '}
+            {kind === 'error' ? icons.error : kind === 'activity' || index === 0 ? prefix : ' '}{' '}
           </Text>
           <Box flexShrink={1}>
             {kind === 'text'

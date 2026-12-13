@@ -77,10 +77,16 @@ export function VertexPet({ working, interaction, celebrate }: {
 }
 
 export function WelcomePet() {
-  return <PetSprite rows={idle} width={idle[0].length} />;
+  const colors = useTerminalColors();
+  return (
+    <Box width={8} flexShrink={0} aria-hidden>
+      <Text color={colors.accent}>{' ▄▄▄▄▄▄ \n▗█▟██▙█▖\n ▜▜▀▀▛▛ '}</Text>
+    </Box>
+  );
 }
 
 const themeFaces = {
+  lagoon: ['  o oooo o  ', 'oooo oo oooo'],
   'warm-dark': ['  o ooo oo  ', 'ooooo  ooooo'],
   'warm-light': ['  o  o  oo  ', 'oooo    oooo'],
   midnight: ['  oooooooo  ', 'ooo  oo  ooo'],

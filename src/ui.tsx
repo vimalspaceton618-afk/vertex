@@ -114,7 +114,7 @@ function commandSuggestions(draft: string) {
     : [];
 }
 
-function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIndex, queuedQueries, width, height }: { attaching: boolean, input: string, cursor: number, isStreaming: boolean, selectedSuggestionIndex: number, queuedQueries: string[], width: number, height: number }) {
+function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIndex, width, height }: { attaching: boolean, input: string, cursor: number, isStreaming: boolean, selectedSuggestionIndex: number, width: number, height: number }) {
   const colors = useTerminalColors();
   const editorLines = height < 19 ? 1 : height < 24 ? 2 : 3;
   const previewBudget = Math.max(12, width - 4) * editorLines;
@@ -186,12 +186,8 @@ function PromptBar({ attaching, input, cursor, isStreaming, selectedSuggestionIn
             )}
           </Box>
         ) : input.startsWith('?') ? (
-          <Text color={colors.accent}>Enter send · Tab attach · Ctrl+O activity · ↑/↓ history · Ctrl+C exit</Text>
-        ) : isStreaming ? (
-          <Text color={colors.warning}>Enter queues{queuedQueries.length > 0 ? ` · ${queuedQueries.length} queued` : ''}</Text>
-        ) : (
-          <Text color={colors.muted}>Enter send · Tab attach · / commands</Text>
-        )}
+          <Text color={colors.accent}>Tab attach · Ctrl+O activity · ↑/↓ history · Ctrl+C exit · Type /help to discover commands.</Text>
+        ) : null}
       </Box>
     </Box>
   );
@@ -1065,7 +1061,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         setThemePicker(null);
       } else if (key.upArrow || key.downArrow) {
         setThemeIndex(index => (index + (key.downArrow ? 1 : -1) + themeOptions.length) % themeOptions.length);
-      } else if (/^[1-6]$/.test(char)) {
+      } else if (/^[1-9]$/.test(char) && Number(char) <= themeOptions.length) {
         setThemeIndex(Number(char) - 1);
       }
       return;
@@ -1245,6 +1241,14 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     handleCharInput(char, key);
   });
 
+  // Only parse a streamed reply once per update. The spinner has its own clock.
+  const activeIndex = isStreaming ? history.findIndex(message => message.id === activeAssistantId.current) : -1;
+  const active = activeIndex < 0 ? undefined : history[activeIndex];
+  const latest = active ?? (showDetails ? history.at(-1) : undefined);
+  const projection = React.useMemo(() => latest?.streamed
+    ? projectConversation(latest.content, isStreaming)
+    : undefined, [latest, isStreaming]);
+
   if (themePicker === 'startup') {
     return <ThemePicker firstRun selected={themeOptions[themeIndex].name} width={layoutWidth} rows={rows} error={themeError} />;
   }
@@ -1253,17 +1257,15 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     return <TrustGate trustCursor={trustCursor} width={layoutWidth} short={short} />;
   }
 
-  const activeIndex = isStreaming ? history.findIndex(message => message.id === activeAssistantId.current) : -1;
   const committed = activeIndex < 0 ? history : history.slice(0, activeIndex);
-  const active = activeIndex < 0 ? undefined : history[activeIndex];
-  const latest = active ?? history.at(-1);
-  const lastStream = showDetails && latest?.streamed ? latest : undefined;
-  const diagnostics = lastStream ? projectConversation(lastStream.content, isStreaming).diagnostics : [];
+  const diagnostics = showDetails ? projection?.diagnostics ?? [] : [];
   const detailRows = Math.max(1, Math.min(6, Math.floor(rows / 4)));
   const detailPreview = conversationTail(diagnostics.map(text => ({ kind: 'text', text })), layoutWidth, detailRows);
   // Leave room for the editor, status and pet before allocating rows to a live reply.
-  const workRows = showPet && !confirmPrompt ? 6 : 2;
-  const editorRows = 6 + (input.includes('\n') ? (rows < 19 ? 2 : 4) : 0);
+  const walkingPet = showPet && process.env.VERTEX_UI_PET === '1';
+  const workRows = walkingPet && !confirmPrompt ? 6 : 2;
+  const menuRows = /^\/[^\s]*$/.test(input) ? Math.min(6, commandSuggestions(input).length) + 1 : 0;
+  const editorRows = 6 + menuRows + (input.includes('\n') ? (rows < 19 ? 2 : 4) : 0);
   const detailsHeight = showDetails && !confirmPrompt ? detailPreview.length + 2 : 0;
   const previewRows = Math.max(1, Math.min(12, rows - workRows - editorRows - detailsHeight));
 
@@ -1277,7 +1279,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         )}
       </Static>
       {active && (
-        <ConversationMessage role={active.role} content={active.content} streamed={active.streamed} width={layoutWidth} previewRows={previewRows} />
+        <ConversationMessage role={active.role} content={active.content} streamed={active.streamed} liveLines={projection?.lines} width={layoutWidth} previewRows={previewRows} />
       )}
 
       {showDetails && !confirmPrompt && (
@@ -1295,10 +1297,12 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
           selection={approvalSelection}
         />
       ) : !themePicker && (
-        <Box marginTop={1} alignItems="center">
-          {taskStage !== 'idle' && taskStage !== 'completed' && <AgentStatusMonitor status={taskStage} />}
-          {showPet && (
-            <VertexPet working={isStreaming} interaction={petInteraction} celebrate={taskStage === 'completed'} />
+        <Box marginTop={taskStage === 'idle' || taskStage === 'completed' ? 0 : 1} alignItems="center">
+          {taskStage !== 'idle' && taskStage !== 'completed' && (
+            <AgentStatusMonitor key={active?.id} status={taskStage} progress={projection?.progress} width={layoutWidth} />
+          )}
+          {showPet && (walkingPet || petInteraction > 0) && (
+            <VertexPet working={walkingPet && isStreaming} interaction={petInteraction} celebrate={walkingPet && taskStage === 'completed'} />
           )}
         </Box>
       )}
@@ -1315,13 +1319,12 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
       {!themePicker && !confirmPrompt && attachmentNotice && <Text color={colors.muted}>{attachmentNotice}</Text>}
 
       {!themePicker && !confirmPrompt && (
-        <PromptBar 
+        <PromptBar
           attaching={attachmentDraft !== null}
-          cursor={inputCursor} 
-          input={input} 
-          isStreaming={isStreaming} 
-          selectedSuggestionIndex={selectedSuggestionIndex} 
-          queuedQueries={queuedQueries}
+          cursor={inputCursor}
+          input={input}
+          isStreaming={isStreaming}
+          selectedSuggestionIndex={selectedSuggestionIndex}
           width={layoutWidth}
           height={rows}
         />
@@ -1332,7 +1335,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         approval={Boolean(confirmPrompt)}
         running={isStreaming}
         mode={getAutonomyMode()}
-        model={process.env.AI_MODEL}
+        queued={queuedQueries.length}
       />
     </Box>
   );

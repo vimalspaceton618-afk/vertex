@@ -211,6 +211,14 @@ From the workspace where you intend to use VERTEX:
 
 On first launch, VERTEX asks you to explicitly trust the current workspace. Grant access only to a directory you intend the agent to read or modify.
 
+### Live terminal
+
+The activity line shows the current agent, tool, retry countdown, or incoming reply. Type during a reply and press Enter to queue a follow-up. Use Esc to interrupt and Ctrl+O to inspect the latest runtime details.
+
+For coral accents on a dark teal terminal, choose **Lagoon** in `/theme` and set your terminal profile background to `#002B36`. VERTEX leaves the terminal background and saved theme under your control. The header stays in scrollback, so use `/clear` to redraw it after changing themes.
+
+Set `VERTEX_UI_REDUCED_MOTION=1` for static labels or `VERTEX_UI_ASCII=1` for plain glyphs. Ctrl+P plays the mascot animation in a sufficiently large terminal. Set `VERTEX_UI_PET=1` to keep the walking mascot during tasks, or `0` to hide the mascot entirely.
+
 ## Save a Markdown draft
 
 Save an existing draft to a new file in an existing directory. This command takes an explicit destination, runs without a model or shell agent, and leaves existing files alone.

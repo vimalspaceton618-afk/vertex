@@ -3,7 +3,7 @@ import test from 'node:test';
 import { resolveTheme } from '../dist/terminal/theme.js';
 
 test('theme names select complete, distinct palettes and invalid names use warm dark', () => {
-  const names = ['warm-dark', 'warm-light', 'midnight', 'high-contrast-dark', 'high-contrast-light'];
+  const names = ['warm-dark', 'warm-light', 'midnight', 'high-contrast-dark', 'high-contrast-light', 'lagoon'];
   const colors = names.map(name => resolveTheme({ VERTEX_UI_THEME: name }).colors);
   assert.equal(new Set(colors.map(color => color.accent)).size, names.length);
   for (const palette of colors) {

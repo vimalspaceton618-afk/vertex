@@ -56,7 +56,7 @@ export function ThemePicker({ firstRun, selected, width, rows, error }: {
           <Text color={colors.success}>+ log('Vertex ready')</Text>
         </Box>
       )}
-      <Text color={colors.muted} wrap="truncate-end">Up/Down or 1–6 · Enter save · Esc {firstRun ? 'use default' : 'cancel'}</Text>
+      <Text color={colors.muted} wrap="truncate-end">Up/Down or 1–{themeOptions.length} · Enter save · Esc {firstRun ? 'use default' : 'cancel'}</Text>
       {error && <Text color={colors.error}>{error}</Text>}
     </Box>
   );

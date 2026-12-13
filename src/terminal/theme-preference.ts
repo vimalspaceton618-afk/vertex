@@ -9,6 +9,7 @@ export const themeOptions = [
   { name: 'high-contrast-dark', label: 'High contrast dark' },
   { name: 'high-contrast-light', label: 'High contrast light' },
   { name: 'terminal', label: 'Terminal default (no color)' },
+  { name: 'lagoon', label: 'Lagoon (dark teal terminal)' },
 ] as const;
 
 export type ThemeName = typeof themeOptions[number]['name'];
