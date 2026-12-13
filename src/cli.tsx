@@ -386,12 +386,10 @@ if (options.daemon) {
 } else if (commandHandled) {
   // The init/doctor subcommand completed during Commander parsing.
 } else {
-  const dotenvQuiet = process.env.DOTENV_CONFIG_QUIET;
+  // Agent modules can load on the first prompt, long after the UI import.
+  // Keep dependency banners out of Ink's live region for the entire session.
   process.env.DOTENV_CONFIG_QUIET = 'true';
-  import('./ui.js').finally(() => {
-    if (dotenvQuiet === undefined) delete process.env.DOTENV_CONFIG_QUIET;
-    else process.env.DOTENV_CONFIG_QUIET = dotenvQuiet;
-  }).then(async ({ default: App }) => {
+  import('./ui.js').then(async ({ default: App }) => {
     let reset: Parameters<typeof App>[0]['reset'];
     let clearing: boolean;
     do {

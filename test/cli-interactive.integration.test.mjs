@@ -92,7 +92,10 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
     'LOCAL_BASE_URL',
     'WORKSPACE_ROOT',
     'VERTEX_UI_THEME',
-    'VERTEX_UI_ASCII'
+    'VERTEX_UI_ASCII',
+    'VERTEX_UI_REDUCED_MOTION',
+    'INK_SCREEN_READER',
+    'DOTENV_CONFIG_QUIET'
   ]) {
     delete env[key];
   }
@@ -255,10 +258,13 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
   assert.ok(tools.some(message => message.name === 'analyze_image' && message.content === 'Image fixture received'));
   assert.doesNotMatch(stdout, /TASK SUMMARY|Based on returned text/);
 
+  assert.doesNotMatch(stdout, /injected env/i, 'lazy agent imports must stay quiet after startup');
   const beforeChat = stdout.length;
   await screenAfter('Show a live example', 'Show a live example');
   await screenAfter('\r', 'First chunk arrived.');
   assert.doesNotMatch(stdout.slice(beforeChat), /BRAIN ROUTE|## Live example|\*\*First chunk|Reply finished/);
+  await waitForOutput(child, () => stdout, 'Writing', 8_000, beforeChat, () => stderr);
+  await waitForOutput(child, () => stdout, /[✢✳✶✻✽] Writing/, 8_000, beforeChat, () => stderr);
   await screenAfter('draft during streaming', 'draft during streaming');
   assert.doesNotMatch(stdout.slice(beforeChat), /Reply finished/);
   const beforeFinish = stdout.length;

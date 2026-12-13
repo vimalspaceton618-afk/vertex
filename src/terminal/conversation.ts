@@ -8,6 +8,7 @@ const browserLabels: Record<string, string> = {
 };
 
 export type ConversationLine = { kind: 'text' | 'code' | 'activity' | 'error'; text: string };
+export type LiveProgress = { label: string } | { retrySeconds: number; line: number };
 
 export function safeTerminalText(value: string): string {
   return stripVTControlCharacters(value)
@@ -21,6 +22,8 @@ export function safeTerminalText(value: string): string {
 export function projectConversation(source: string, streaming = false) {
   const lines: ConversationLine[] = [];
   const diagnostics: string[] = [];
+  let progress: LiveProgress | undefined;
+  let currentActivity: ConversationLine | undefined;
   let lastActivity: ConversationLine | undefined;
   let repetitions = 0;
   let fence: { marker: string; size: number } | undefined;
@@ -39,6 +42,8 @@ export function projectConversation(source: string, streaming = false) {
     }
     if (delimiter) {
       lastActivity = undefined;
+      currentActivity = undefined;
+      progress = { label: 'Writing code' };
       fence = { marker: delimiter[1][0], size: delimiter[1].length };
       const language = delimiter[2].trim();
       if (language) lines.push({ kind: 'activity', text: language });
@@ -46,22 +51,37 @@ export function projectConversation(source: string, streaming = false) {
     }
 
     if (text.startsWith('[')) {
-      if (!complete && /^\[[^\]]*$|^\[[^\]]+\]:/.test(text)) continue; // Wait for a complete runtime record.
+      // Parallel calls are announced before execution, with no trailing newline.
+      // Only recognize a complete signature, never display a partial diagnostic.
+      const parallel = /^\[\w+ PARALLEL TOOLS\]: Executing (\d+) tools concurrently\.\.\.$/.exec(text);
+      if (!complete && !parallel && /^\[[^\]]*\]?$|^\[[^\]]+\]:/.test(text)) continue;
       if (/^\[\w+ (?:BRAIN (?:ROUTE|FALLBACK)|TOOL RESULT(?: \([^)]*\))?)\]:/.test(text)) {
         diagnostics.push(text);
+        currentActivity = undefined;
+        progress = { label: 'Thinking' };
         continue;
       }
       const tool = /^\[\w+ TOOL\]: Executing ([\w.-]+)\.\.\.$/.exec(text);
-      const parallel = /^\[\w+ PARALLEL TOOLS\]: Executing (\d+) tools concurrently\.\.\.$/.exec(text);
       const handoff = /^\[ROUTING\]: (?:Handing off task to|Auto-running verification via) (\w+)\.\.\.$/.exec(text);
-      const retry = /^\[RATE LIMIT HIT\]: Retrying in (\d+s)/.exec(text);
+      const retry = /^\[RATE LIMIT HIT\]: Retrying in (\d+)s/.exec(text);
       if (tool || parallel || handoff || retry) {
         diagnostics.push(text);
-        if (tool?.[1] === 'delegate_task') continue;
+        if (retry) {
+          currentActivity = undefined;
+          progress = { retrySeconds: Number(retry[1]), line: index };
+          continue;
+        }
+        if (tool?.[1] === 'delegate_task') {
+          progress = { label: 'Delegating' };
+          currentActivity = undefined;
+          continue;
+        }
         const label = tool ? (browserLabels[tool[1]] ?? tool[1].replace(/_/g, ' '))
-          : parallel ? `${parallel[1]} tools running`
-          : handoff ? `Using ${handoff[1].replace(/([a-z])([A-Z])/g, '$1 $2')}`
-          : `Provider rate limit · retry in ${retry![1]}`;
+          : parallel ? `${parallel[1]} parallel tools`
+          : `Using ${handoff![1].replace(/([a-z])([A-Z])/g, '$1 $2')}`;
+        // Runtime records may be separated by several blank lines. Keep related
+        // activity together without disturbing paragraph breaks in the answer.
+        if (lastActivity && lines.at(-1)?.text === '') lines.pop();
         if (lastActivity && lastActivity.text.replace(/ · ×\d+$/, '') === label) {
           lastActivity.text = `${label} · ×${++repetitions}`;
         } else {
@@ -69,20 +89,34 @@ export function projectConversation(source: string, streaming = false) {
           repetitions = 1;
           lines.push(lastActivity);
         }
+        currentActivity = lastActivity;
+        progress = { label: parallel ? `Running ${parallel[1]} tools` : label[0].toUpperCase() + label.slice(1) };
         continue;
       }
-      if (/^\[(?:\w+ SYSTEM ERROR|VERTEX ERROR|\w+ LOOP STOP)\]:/.test(text)) {
+      if (/^\[(?:\w+ SYSTEM ERROR|VERTEX ERROR|\w+ LOOP STOP)\]:?\s/.test(text)) {
         lastActivity = undefined;
-        lines.push({ kind: 'error', text: text.replace(/^\[[^\]]+\]:\s*/, '') });
+        currentActivity = undefined;
+        progress = undefined;
+        lines.push({ kind: 'error', text: text.replace(/^\[[^\]]+\]:?\s*/, '') });
         continue;
       }
     }
-    if (text.trim()) lastActivity = undefined;
+    if (text.trim()) {
+      lastActivity = undefined;
+      currentActivity = undefined;
+      progress = { label: 'Writing' };
+    }
     if (!text.trim() && (!lines.length || lines[lines.length - 1].text === '')) continue;
     lines.push({ kind: 'text', text });
   }
   while (lines.at(-1)?.kind === 'text' && !lines.at(-1)?.text.trim()) lines.pop();
-  return { lines, diagnostics };
+  // Show the in-flight action in the animated row only. Keep a neutral record
+  // when the action ends and leave transient retry notices in Ctrl+O.
+  if (streaming && currentActivity && lines.at(-1) === currentActivity) {
+    lines.pop();
+    if (lines.at(-1)?.kind === 'text' && !lines.at(-1)?.text.trim()) lines.pop();
+  }
+  return { lines, diagnostics, progress: streaming ? progress : undefined };
 }
 
 export function conversationTail(lines: ConversationLine[], columns: number, rows: number) {

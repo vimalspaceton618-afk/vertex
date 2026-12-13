@@ -38,3 +38,41 @@ test('live preview reserves terminal rows even for a long Unicode line', () => {
   assert.match(preview.map(line => line.text).join(''), /final$/);
   assert.equal(lines[0].text.length, 245);
 });
+
+test('live parallel tool activity needs no newline and never leaves a stale running message', () => {
+  const action = '[DeveloperAgent PARALLEL TOOLS]: Executing 4 tools concurrently...';
+  const intro = 'Inspecting files.\n\n';
+  for (let n = 1; n < action.length; n++) {
+    const partial = projectConversation(intro + action.slice(0, n), true);
+    assert.deepEqual(partial.lines, [{ kind: 'text', text: 'Inspecting files.' }]);
+  }
+  const running = projectConversation(intro + action, true);
+  assert.equal(running.progress.label, 'Running 4 tools');
+  assert.deepEqual(running.lines, [{ kind: 'text', text: 'Inspecting files.' }]);
+  const done = intro + action + '\n[DeveloperAgent TOOL RESULT (read_file)]: fixture...\n';
+  assert.equal(projectConversation(done, true).progress.label, 'Thinking');
+  const writing = projectConversation(done + 'Result', true);
+  assert.equal(writing.progress.label, 'Writing');
+  assert.equal(writing.lines.at(-1).text, 'Result');
+  assert.deepEqual(writing.lines, projectConversation(done + 'Result').lines);
+  assert.doesNotMatch(JSON.stringify(writing.lines), /running|fixture/i);
+});
+
+test('handoffs, tools and retries use one changing label and keep diagnostics available', () => {
+  const routed = '[ROUTING]: Handing off task to DeveloperAgent...\n';
+  const tool = routed + '\n[DeveloperAgent TOOL]: Executing read_file...\n';
+  assert.equal(projectConversation(routed, true).progress.label, 'Using Developer Agent');
+  assert.equal(projectConversation(tool, true).progress.label, 'Read file');
+  const retry = tool + '[RATE LIMIT HIT]: Retrying in 3s (Attempt 1/15)...\n';
+  const live = projectConversation(retry, true);
+  assert.equal(live.progress.retrySeconds, 3);
+  assert.equal(live.diagnostics.length, 3);
+  assert.deepEqual(live.lines.map(line => line.text), ['Using Developer Agent', 'read file']);
+  assert.doesNotMatch(JSON.stringify(live.lines), /retry/i);
+  const final = projectConversation(retry + 'Done.');
+  assert.equal(final.progress, undefined);
+  assert.equal(final.lines.at(-1).text, 'Done.');
+  assert.equal(projectConversation('~~~\n' + retry, true).progress.label, 'Writing code');
+  assert.deepEqual(projectConversation('[VERTEX ERROR] Network unavailable').lines,
+    [{ kind: 'error', text: 'Network unavailable' }]);
+});

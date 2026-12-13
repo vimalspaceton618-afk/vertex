@@ -1,15 +1,15 @@
 import React from 'react';
-import { Box, Text } from 'ink';
+import { Box, Text, useAnimation } from 'ink';
+import { basename } from 'node:path';
+import type { LiveProgress } from './terminal/conversation.js';
 import { icons, motion } from './terminal/theme.js';
 import { useTerminalColors } from './terminal/ThemeContext.js';
 import { WelcomePet } from './terminal/VertexPet.js';
-import Spinner from 'ink-spinner';
 import { stripVTControlCharacters } from 'node:util';
 import { APP_VERSION_LABEL } from './version.js';
 
 export function getTerminalLayoutWidth(columns: number | undefined): number {
-  const measuredColumns = Number.isFinite(columns) && typeof columns === 'number' && columns > 0 ? columns : 80;
-  return Math.min(120, measuredColumns);
+  return typeof columns === 'number' && Number.isFinite(columns) && columns >= 1 ? Math.floor(columns) : 80;
 }
 
 function terminalMetadata(value: string): string {
@@ -25,45 +25,98 @@ export function VertexHeader({ width, short, model, cwd, avatar }: {
 }) {
   const colors = useTerminalColors();
   return (
-    <Box width={width} marginBottom={short ? 0 : 1}>
+    <Box width={width} alignItems="center" marginBottom={short ? 0 : 1}>
       {avatar && <Box marginRight={2}><WelcomePet /></Box>}
       <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-        <Text color={colors.accent} bold wrap="truncate-end">Welcome to VERTEX · {APP_VERSION_LABEL}</Text>
+        <Text color={colors.text} wrap="truncate-end">
+          <Text bold>Welcome to VERTEX</Text><Text color={colors.muted}> {APP_VERSION_LABEL}</Text>
+        </Text>
         {width >= 30 && !short && <Text color={colors.muted} wrap="truncate-end">{model ? terminalMetadata(model) : 'Model not configured'}</Text>}
         {width >= 30 && !short && <Text color={colors.muted} wrap="truncate-middle">{terminalMetadata(cwd)}</Text>}
-        {width >= 50 && !short && <Text color={colors.muted}>Type /help to discover commands.</Text>}
       </Box>
     </Box>
   );
 }
 
-export function TerminalStatus({ width, short, approval, running, mode, model }: {
+export function TerminalStatus({ width, short, approval, running, mode, queued }: {
   width: number;
   short: boolean;
   approval: boolean;
   running: boolean;
   mode: string;
-  model?: string;
+  queued: number;
 }) {
   const colors = useTerminalColors();
-  const state = approval ? 'Approval required' : running ? 'Esc to interrupt' : mode;
-  const extras = approval || running ? [mode] : [];
-  if (!short && width >= 50) extras.push(model ? terminalMetadata(model) : 'Model not configured');
-  if (!short && !approval && !running && width >= 50) extras.push('? for shortcuts');
-  return <Text color={approval ? colors.warning : colors.muted} wrap="truncate-end">{[state, ...extras].join(' · ')}</Text>;
+  if (approval) return <Text color={colors.warning} wrap="truncate-end">Approval required · {mode}</Text>;
+  const queue = queued ? ` · ${queued} queued` : '';
+  const hint = running
+    ? (width < 50 + queue.length ? 'Esc to interrupt' : 'Esc to interrupt · Enter queues') + queue
+    : width < 50 ? 'Enter send' : 'Enter send · / commands · ? help';
+  if (short || width < 40) {
+    return <Text color={colors.muted} wrap="truncate-end">{hint} · {mode}</Text>;
+  }
+  return (
+    <Box width={width} justifyContent="space-between" paddingX={1}>
+      <Box flexShrink={1} marginRight={1}>
+        {width > hint.length + mode.length + 9 && (
+          <Text color={colors.muted} wrap="truncate-end">{terminalMetadata(basename(process.cwd()))} </Text>
+        )}
+        <Box flexShrink={0}><Text color={colors.accent}>({mode})</Text></Box>
+      </Box>
+      <Box flexShrink={0}>
+        <Text color={colors.muted}>{hint}</Text>
+      </Box>
+    </Box>
+  );
 }
 
 export type TaskLifecycleStatus = 'starting' | 'running' | 'completed' | 'failed' | 'cancelled';
 
-export function AgentStatusMonitor({ status }: { status: TaskLifecycleStatus }) {
+const bloom = ['·', '✢', '✳', '✶', '✻', '✽', '✻', '✶', '✳', '✢'];
+
+function ActivityGlyph() {
+  const colors = useTerminalColors();
+  const { frame } = useAnimation({ interval: 100, isActive: motion });
+  const index = frame % bloom.length;
+  return (
+    <Text color={index === 5 ? colors.warning : colors.accent} aria-hidden>
+      {motion ? bloom[index] : icons.waiting}
+    </Text>
+  );
+}
+
+function RetryLabel({ seconds }: { seconds: number }) {
+  const { time } = useAnimation({ interval: 1000, isActive: motion });
+  const remaining = seconds - Math.floor(time / 1000);
+  if (!motion) return <Text>Rate limited · waiting to retry</Text>;
+  return <Text>{remaining > 0 ? `Rate limited · retry in ${remaining}s` : 'Retrying'}</Text>;
+}
+
+export function AgentStatusMonitor({ status, progress, width }: {
+  status: TaskLifecycleStatus;
+  progress?: LiveProgress;
+  width: number;
+}) {
   const colors = useTerminalColors();
   const active = status === 'starting' || status === 'running';
-  const color = active ? colors.accent : status === 'failed' ? colors.error : colors.warning;
-  const label = active ? 'Working' : status === 'failed' ? 'Failed' : 'Interrupted';
+  const { time } = useAnimation({ interval: 1000, isActive: active && motion });
+  if (!active) {
+    return <Text color={status === 'failed' ? colors.error : colors.warning}>
+      {status === 'failed' ? icons.error + ' Failed' : icons.waiting + ' Interrupted'}
+    </Text>;
+  }
+  const seconds = Math.floor(time / 1000);
+  const elapsed = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const retry = progress && 'retrySeconds' in progress;
   return (
-    <Box marginRight={2}>
-      <Text color={color}>{active && motion ? <Spinner type="dots" /> : icons.waiting}{' '}{label}</Text>
-    </Box>
+    <Text wrap="truncate-end" color={retry ? colors.warning : colors.accent}>
+      <ActivityGlyph />{' '}
+      {retry
+        ? <RetryLabel key={progress.line} seconds={progress.retrySeconds} />
+        : progress?.label ?? (status === 'starting' ? 'Starting' : 'Thinking')}
+      {motion ? '…' : ''}
+      {motion && width >= 44 && <Text color={colors.muted}> ({elapsed})</Text>}
+    </Text>
   );
 }
 
@@ -90,7 +143,7 @@ export const ToolExecutionCard: React.FC<ToolExecutionCardProps> = ({
     >
       <Box justifyContent="space-between">
         <Text color={colors.accent} bold>{toolName}</Text>
-        {status === 'running' && <Text color={colors.warning}>{motion ? <Spinner type="dots" /> : icons.waiting} Running</Text>}
+        {status === 'running' && <Text color={colors.warning}><ActivityGlyph /> Running</Text>}
         {status === 'success' && <Text color={colors.success}>✔ Passed</Text>}
         {status === 'error' && <Text color={colors.error}>✖ Failed</Text>}
       </Box>

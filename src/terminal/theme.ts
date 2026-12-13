@@ -20,6 +20,10 @@ const warmLight: Colors = {
 const palettes: Record<string, Colors> = {
   'warm-dark': warmDark,
   'warm-light': warmLight,
+  lagoon: {
+    accent: '#E8704B', text: '#C3D4D8', muted: '#81A2AA', border: '#456B75',
+    success: '#82C59C', warning: '#FFBA77', error: '#FF8881',
+  },
   midnight: {
     ...warmDark, accent: '#D78A69', text: '#E5E9F0', muted: '#A6B0BF', border: '#8794A8',
   },
