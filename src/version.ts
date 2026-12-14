@@ -1,3 +1,4 @@
+import { buildLabel, readBuild } from '../scripts/build-info.mjs';
 import { createRequire } from 'node:module';
 
 type PackageMetadata = {
@@ -13,4 +14,4 @@ if (typeof metadata.version !== 'string' || metadata.version.trim().length === 0
 }
 
 export const APP_VERSION = metadata.version;
-export const APP_VERSION_LABEL = `v${APP_VERSION}`;
+export const APP_VERSION_LABEL = `v${APP_VERSION} · ${buildLabel(readBuild())}`;

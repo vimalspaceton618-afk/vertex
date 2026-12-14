@@ -6,6 +6,7 @@ import { icons, motion } from './terminal/theme.js';
 import { useTerminalColors } from './terminal/ThemeContext.js';
 import { WelcomePet } from './terminal/VertexPet.js';
 import { stripVTControlCharacters } from 'node:util';
+import { inspectInstallation } from './installation.js';
 import { APP_VERSION_LABEL } from './version.js';
 
 export function getTerminalLayoutWidth(columns: number | undefined): number {
@@ -24,6 +25,7 @@ export function VertexHeader({ width, short, model, cwd, avatar }: {
   avatar: boolean;
 }) {
   const colors = useTerminalColors();
+  const installation = React.useMemo(() => inspectInstallation(cwd), [cwd]);
   return (
     <Box width={width} alignItems="center" marginBottom={short ? 0 : 1}>
       {avatar && <Box marginRight={2}><WelcomePet /></Box>}
@@ -33,6 +35,7 @@ export function VertexHeader({ width, short, model, cwd, avatar }: {
         </Text>
         {width >= 30 && !short && <Text color={colors.muted} wrap="truncate-end">{model ? terminalMetadata(model) : 'Model not configured'}</Text>}
         {width >= 30 && !short && <Text color={colors.muted} wrap="truncate-middle">{terminalMetadata(cwd)}</Text>}
+        {installation.hint && <Text color={colors.warning}>{installation.hint}</Text>}
       </Box>
     </Box>
   );

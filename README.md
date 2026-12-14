@@ -108,7 +108,7 @@ Use this quick reference to jump to the task you want to try. These are Markdown
 git clone https://github.com/vimalspaceton618-afk/vertex.git
 cd vertex
 npm ci
-npm run build
+npm run check:build
 npm link
 vertex doctor
 vertex
@@ -159,7 +159,7 @@ Docker is optional for the basic CLI and terminal UI. Docker-backed execution re
 git clone https://github.com/vimalspaceton618-afk/vertex.git
 cd vertex
 npm ci
-npm run build
+npm run check:build
 npm link
 vertex --version
 vertex
@@ -168,6 +168,23 @@ vertex
 `npm link` registers the package's `vertex` executable globally for the current Node/npm installation. Keep the cloned repository in place while using the link.
 
 If the command is not found, check `npm config get prefix`, ensure the npm global executable directory is on your `PATH`, and reopen the terminal. On Windows, the npm global prefix directory must be available on your user `PATH`.
+
+### Check a build or launch after an update
+
+From the root of a Vertex checkout on Windows, Linux or macOS, run the following commands.
+
+```sh
+npm run check:build
+npm start
+```
+
+The first command works before installing dependencies. It checks for unmerged Git paths and compares the current source and compiled files with the last successful build. It exits with a nonzero status if a conflict or build problem needs attention. It never pulls, stages, stashes or deletes files.
+
+The second command starts the CLI inside this checkout. It rebuilds missing or changed output with local TypeScript and stops on compilation errors or conflicts in build inputs. If dependencies are missing or the lockfile changed after an update, run `npm ci` first. That command already builds Vertex during installation.
+
+The welcome line shows the release version, the Git revision at build time if available, and a short fingerprint of the source and build settings. Local edits can change the fingerprint without changing the Git revision. `vertex --version` still prints only the release version.
+
+If `vertex` and `npm start` look different, run `vertex doctor` and `npm start -- doctor` in the checkout. Compare **CLI entry** and **Vertex build**. An older release may lack those fields. Use `npm start` for the local copy, or `npm link` to point the global command at it. Each Windows or Linux installation has its own command path.
 
 ### Install directly from GitHub
 

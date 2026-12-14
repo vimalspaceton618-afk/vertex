@@ -7,8 +7,9 @@
     "vertex": "./dist/cli.js"
   },
   "scripts": {
-    "build": "tsc",
-    "start": "node ./dist/cli.js",
+    "build": "node scripts/local.mjs build",
+    "start": "node scripts/local.mjs start",
+    "check:build": "node scripts/local.mjs check",
     "test": "npm run build && node --test test/*.test.mjs && node --test test/ux-regression.test.mjs",
     "prepare": "npm run build"
   },
@@ -53,6 +54,8 @@
   },
   "files": [
     "dist/**",
+    "scripts/build-info.mjs",
+    "scripts/local.mjs",
     "README.md"
   ],
   "engines": {

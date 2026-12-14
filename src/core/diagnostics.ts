@@ -3,6 +3,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as dotenv from 'dotenv';
+import { gitConflicts } from '../../scripts/build-info.mjs';
+import { inspectInstallation } from '../installation.js';
 
 export type DiagnosticStatus = 'pass' | 'warn' | 'fail';
 export type DiagnosticItem = { name: string; status: DiagnosticStatus; message: string };
@@ -90,10 +92,16 @@ export function collectDiagnostics(options: DiagnosticOptions = {}): DiagnosticR
     items.push({ name, status, message });
   };
 
-  if (parseMajor(nodeVersion) >= 20) {
-    add('Node.js', 'pass', `Node.js ${nodeVersion} meets the minimum supported major version (20).`);
+  const build = inspectInstallation(cwd);
+  add('Vertex build', build.state === 'ready' ? 'pass' : 'fail',
+    [build.label, build.message, build.other ? undefined : build.hint].filter(Boolean).join(' '));
+  add('CLI entry', build.other ? 'warn' : 'pass',
+    build.other ? `${build.entry} — ${build.hint}` : build.entry);
+
+  if (parseMajor(nodeVersion) >= 22) {
+    add('Node.js', 'pass', `Node.js ${nodeVersion} meets the minimum supported major version (22).`);
   } else {
-    add('Node.js', 'fail', `Node.js ${nodeVersion || '(unknown)'} is too old; install Node.js 20 or newer.`);
+    add('Node.js', 'fail', `Node.js ${nodeVersion || '(unknown)'} is too old; install Node.js 22 or newer.`);
   }
 
   try {
@@ -230,7 +238,9 @@ export function collectDiagnostics(options: DiagnosticOptions = {}): DiagnosticR
     if (!checkCommand('git', ['--version'], cwd)) {
       add('Git', 'warn', 'Git is not available on PATH; repository-aware workflows may be limited.');
     } else if (checkCommand('git', ['rev-parse', '--show-toplevel'], cwd)) {
-      add('Git', 'pass', 'Git is available and the workspace is inside a repository.');
+      const { conflicts, hint } = gitConflicts(cwd);
+      if (conflicts.length) add('Git', 'warn', `${conflicts.length} unresolved Git path(s). ${hint}`);
+      else add('Git', 'pass', 'Git is available and the workspace is inside a repository.');
     } else {
       add('Git', 'warn', 'Git is installed, but the current workspace is not inside a Git repository.');
     }
