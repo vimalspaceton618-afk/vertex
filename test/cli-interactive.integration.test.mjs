@@ -273,6 +273,7 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
   await waitForOutput(child, () => stdout, 'draft during streaming', 8_000, beforeFinish, () => stderr);
   assert.match(stdout.slice(beforeFinish), /const message = "hello";/);
   await screenAfter('\x0f', '[AgentManager BRAIN ROUTE]');
+  assert.match(stdout.slice(beforeFinish), /First text \d+ ms · Total \d+ ms/);
   await screenAfter('\x0f', 'draft during streaming');
   await screenAfter('\x15', 'Enter send');
 

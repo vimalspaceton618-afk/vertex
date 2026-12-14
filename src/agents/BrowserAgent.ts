@@ -1,5 +1,5 @@
 import { BaseAgent } from '../core/agent/BaseAgent.js';
-import puppeteer, { Browser, Page } from 'puppeteer';
+import type { Browser, Page } from 'puppeteer';
 import { Tool } from '../tools/Tool.js';
 import { resolveInsideWorkspace } from '../tools/PathSecurity.js';
 import * as fs from 'fs';
@@ -187,6 +187,7 @@ export class BrowserAgent extends BaseAgent {
         if (!BrowserAgent.browser) {
             if (!BrowserAgent.browserLaunch) {
                 BrowserAgent.browserLaunch = (async () => {
+                    const { default: puppeteer } = await import('puppeteer');
                     const candidates = getBrowserCandidates();
                     const options = {
                         headless: true as const,

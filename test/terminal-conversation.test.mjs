@@ -49,7 +49,11 @@ test('live parallel tool activity needs no newline and never leaves a stale runn
   const running = projectConversation(intro + action, true);
   assert.equal(running.progress.label, 'Running 4 tools');
   assert.deepEqual(running.lines, [{ kind: 'text', text: 'Inspecting files.' }]);
-  const done = intro + action + '\n[DeveloperAgent TOOL RESULT (read_file)]: fixture...\n';
+  const result = '\n[DeveloperAgent TOOL RESULT (read_file)]: fixture...\n';
+  const partial = projectConversation(intro + action + result, true);
+  assert.equal(partial.progress.label, '1/4 tools finished');
+  assert.deepEqual(partial.lines, running.lines);
+  const done = intro + action + result.repeat(4);
   assert.equal(projectConversation(done, true).progress.label, 'Thinking');
   const writing = projectConversation(done + 'Result', true);
   assert.equal(writing.progress.label, 'Writing');

@@ -26,6 +26,7 @@ export function projectConversation(source: string, streaming = false) {
   let currentActivity: ConversationLine | undefined;
   let lastActivity: ConversationLine | undefined;
   let repetitions = 0;
+  let batch: { total: number; finished: number } | undefined;
   let fence: { marker: string; size: number } | undefined;
   const input = safeTerminalText(source).split('\n');
   for (let index = 0; index < input.length; index++) {
@@ -57,8 +58,19 @@ export function projectConversation(source: string, streaming = false) {
       if (!complete && !parallel && /^\[[^\]]*\]?$|^\[[^\]]+\]:/.test(text)) continue;
       if (/^\[\w+ (?:BRAIN (?:ROUTE|FALLBACK)|TOOL RESULT(?: \([^)]*\))?)\]:/.test(text)) {
         diagnostics.push(text);
+        if (batch && text.includes(' TOOL RESULT (') && ++batch.finished < batch.total) {
+          progress = { label: `${batch.finished}/${batch.total} tools finished` };
+          continue;
+        }
+        batch = undefined;
         currentActivity = undefined;
         progress = { label: 'Thinking' };
+        continue;
+      }
+      if (/^\[PROVIDER RETRY\]: Retrying in \d+s/.test(text)) {
+        diagnostics.push(text);
+        currentActivity = undefined;
+        progress = { label: 'Waiting to retry provider' };
         continue;
       }
       const tool = /^\[\w+ TOOL\]: Executing ([\w.-]+)\.\.\.$/.exec(text);
@@ -89,6 +101,7 @@ export function projectConversation(source: string, streaming = false) {
           repetitions = 1;
           lines.push(lastActivity);
         }
+        if (parallel) batch = { total: Number(parallel[1]), finished: 0 };
         currentActivity = lastActivity;
         progress = { label: parallel ? `Running ${parallel[1]} tools` : label[0].toUpperCase() + label.slice(1) };
         continue;

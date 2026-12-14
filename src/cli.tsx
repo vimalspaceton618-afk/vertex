@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-import React from 'react';
-import { render } from 'ink';
+import { once } from 'node:events';
 import { Command } from 'commander';
 import { APP_VERSION } from './version.js';
 import { ConfigManager } from './core/config.js';
@@ -347,12 +346,13 @@ async function runHeadless(prompt: string, asJson: boolean, autoApprove: boolean
   let output = '';
   for await (const chunk of stream) {
     output += chunk;
+    if (!asJson && !process.stdout.write(chunk)) await once(process.stdout, 'drain');
   }
   orchestrator.recordTurn(prompt, output);
   if (asJson) {
     process.stdout.write(`${JSON.stringify({ prompt, output }, null, 2)}\n`);
   } else {
-    process.stdout.write(`${output}\n`);
+    process.stdout.write('\n');
   }
 }
 
@@ -377,8 +377,8 @@ if (options.daemon) {
     process.exitCode = 1;
   });
 } else if (options.run) {
-  // Keep dependency startup messages out of the machine-readable output.
-  if (options.json) process.env.DOTENV_CONFIG_QUIET = 'true';
+  // Dependency banners must not precede streamed answers or JSON.
+  process.env.DOTENV_CONFIG_QUIET = 'true';
   runHeadless(options.run, Boolean(options.json), Boolean(options.yes)).catch((error) => {
     process.stderr.write(`[HEADLESS ERROR]: ${error.message}\n`);
     process.exitCode = 1;
@@ -389,7 +389,7 @@ if (options.daemon) {
   // Agent modules can load on the first prompt, long after the UI import.
   // Keep dependency banners out of Ink's live region for the entire session.
   process.env.DOTENV_CONFIG_QUIET = 'true';
-  import('./ui.js').then(async ({ default: App }) => {
+  Promise.all([import('ink'), import('./ui.js')]).then(async ([{ render }, { default: App }]) => {
     let reset: Parameters<typeof App>[0]['reset'];
     let clearing: boolean;
     do {

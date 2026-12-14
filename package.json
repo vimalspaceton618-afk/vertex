@@ -10,6 +10,7 @@
     "build": "node scripts/local.mjs build",
     "start": "node scripts/local.mjs start",
     "check:build": "node scripts/local.mjs check",
+    "bench:latency": "node scripts/bench-latency.mjs",
     "test": "npm run build && node --test test/*.test.mjs && node --test test/ux-regression.test.mjs",
     "prepare": "npm run build"
   },

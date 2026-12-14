@@ -230,7 +230,7 @@ On first launch, VERTEX asks you to explicitly trust the current workspace. Gran
 
 ### Live terminal
 
-The activity line shows the current agent, tool, retry countdown, or incoming reply. Type during a reply and press Enter to queue a follow-up. Use Esc to interrupt and Ctrl+O to inspect the latest runtime details.
+The activity line shows the current agent, tool, retry countdown, or incoming reply. Type during a reply and press Enter to queue a follow-up. Use Esc to interrupt. Press Ctrl+O for the latest streamed turn to see when the first public text arrived and how long the turn took, including tool and approval waits. Vertex keeps these timings in memory for the latest turn.
 
 For coral accents on a dark teal terminal, choose **Lagoon** in `/theme` and set your terminal profile background to `#002B36`. VERTEX leaves the terminal background and saved theme under your control. The header stays in scrollback, so use `/clear` to redraw it after changing themes.
 
@@ -300,6 +300,18 @@ vertex doctor --json
 ```
 
 **Caution:** `vertex --run ... --yes` automatically approves tool confirmations in headless mode. Use it only for trusted prompts in a disposable, controlled environment. Do not use it as a shortcut for running untrusted instructions.
+
+Plain `--run` streams the response as it arrives. Use `--json` when a script expects one complete document. Parallel tools report progress as each finishes. The next model request receives the results in the original order.
+
+### Measure response latency
+
+After `npm ci`, run the benchmark in the checkout.
+
+```sh
+npm run bench:latency -- 20
+```
+
+This runs 20 samples per scenario in temporary workspaces with loopback provider fixtures. It needs no model key. The [latency report](docs/response-latency.md) explains the measurements and retry policy.
 
 ## Commands
 

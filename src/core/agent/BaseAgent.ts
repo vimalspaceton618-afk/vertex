@@ -3,6 +3,7 @@ import * as dotenv from 'dotenv';
 import { ToolRegistry } from '../../tools/registry.js';
 import { Message } from '../llm.js';
 import { getPluginManager } from '../../plugins/index.js';
+import { providerRetry } from './provider-retry.js';
 import { createPublicAnswer } from './public-answer.js';
 
 dotenv.config();
@@ -31,7 +32,8 @@ function formatProviderFailure(candidate: BrainCandidate, error: any): string {
         message.includes('ECONNREFUSED') ||
         message.toLowerCase().includes('connection error') ||
         message.toLowerCase().includes('fetch failed');
-    const isRateLimit = message.includes('429') || message.toLowerCase().includes('rate limit');
+    const isRateLimit = error?.status === 429 || (error?.status == null && /\b429\b|rate limit/i.test(message));
+    if (error?.code === 'insufficient_quota') return `[${candidate.provider}] Insufficient provider quota.`;
     if (candidate.provider === 'local' && isConnection) {
         return `[local] Connection error at ${candidate.baseURL}. Start local server (e.g., Ollama: "ollama serve") and ensure model "${candidate.model}" is available.`;
     }
@@ -48,7 +50,9 @@ function getClientFor(baseURL: string | undefined, apiKey: string): OpenAI {
     if (existing) return existing;
     const client = new OpenAI({
         apiKey: apiKey || 'dummy-key',
-        baseURL
+        baseURL,
+        // Vertex owns fallback, retry timing and cancellation for this request.
+        maxRetries: 0
     });
     clientCache.set(cacheKey, client);
     return client;
@@ -221,6 +225,21 @@ async function* streamToolResult(
     return preferReturn && final !== undefined ? final : progress;
 }
 
+// Subscribe to each task once. A slow first task must not hide faster siblings.
+// Settle every slot, even when the consumer stops reading after cancellation.
+function completionOrder<T>(tasks: Promise<T>[]): Promise<PromiseSettledResult<T>>[] {
+    const publish: Array<(result: PromiseSettledResult<T>) => void> = [];
+    const slots = tasks.map(() => new Promise<PromiseSettledResult<T>>(resolve => publish.push(resolve)));
+    let next = 0;
+    for (const task of tasks) {
+        task.then(
+            value => publish[next++]({ status: 'fulfilled', value }),
+            reason => publish[next++]({ status: 'rejected', reason })
+        );
+    }
+    return slots;
+}
+
 type AnswerOptions = {
     // Collect a delegated answer while continuing to emit runtime progress.
     onAnswer?: (text: string) => void;
@@ -259,13 +278,20 @@ export abstract class BaseAgent {
         this.history.push({ role: 'user', content: input });
 
         let keepRunning = true;
-        const startedAt = Date.now();
+        const startedAt = performance.now();
         const isAutonomous = process.env.AUTONOMOUS_MODE === 'true' || process.env.VERTEX_AUTONOMOUS === '1';
         const defaultIterations = isAutonomous ? 50 : 25;
         const defaultDurationMs = isAutonomous ? 30 * 60 * 1000 : 10 * 60 * 1000;
 
         const maxIterations = Math.max(1, Math.min(Number(process.env.AUTO_LOOP_MAX_ITERATIONS || defaultIterations), this.maxResearchRounds ?? 100));
-        const maxDurationMs = Math.max(1000, Math.min(Number(process.env.AUTO_LOOP_MAX_DURATION_MS || defaultDurationMs), 60 * 60 * 1000));
+        const configuredMs = Number(process.env.AUTO_LOOP_MAX_DURATION_MS || defaultDurationMs);
+        const maxDurationMs = Math.max(1000, Math.min(Number.isFinite(configuredMs) ? configuredMs : defaultDurationMs, 60 * 60 * 1000));
+        const deadline = AbortSignal.timeout(Math.ceil(maxDurationMs));
+        const providerSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+        // Scope failures to this turn. Other conversations keep their own routing.
+        const routes = getBrainCandidates(this.name).map(candidate => ({
+            candidate, attempts: 0, readyAt: 0, failure: '', retry: undefined as ReturnType<typeof providerRetry>
+        }));
         let iteration = 0;
         
         while (keepRunning) {
@@ -274,7 +300,7 @@ export abstract class BaseAgent {
                 break;
             }
             iteration += 1;
-            const elapsed = Date.now() - startedAt;
+            const elapsed = performance.now() - startedAt;
             if (iteration > maxIterations) {
                 const budgetMsg = `\n[${this.name} LOOP STOP]: Iteration budget exceeded (${maxIterations}).`;
                 yield budgetMsg;
@@ -288,52 +314,54 @@ export abstract class BaseAgent {
                 break;
             }
             let currentResponse = "";
-            let currentToolCalls: Record<number, any> = {};
+            const currentToolCalls: Record<number, any> = {};
+            // A tool round must not bypass an earlier Retry-After window.
+            for (const route of routes) {
+                if (route.retry && route.readyAt <= performance.now()) {
+                    route.readyAt = route.attempts = 0;
+                    route.retry = undefined;
+                    route.failure = '';
+                }
+            }
             let streamSuccess = false;
-            let retryAttempt = 0;
-            const MAX_RETRIES = 15;
-
-            while (!streamSuccess && retryAttempt < MAX_RETRIES) {
-                if (signal?.aborted) break;
+            let interruptedStream = false;
+            while (!streamSuccess && !providerSignal.aborted) {
+                const route = routes.filter(r => !r.attempts || r.retry)
+                    .sort((a, b) => a.readyAt - b.readyAt)[0];
+                if (!route) break;
+                const waitMs = Math.ceil(route.readyAt - performance.now());
+                if (waitMs > 0 && route.retry) {
+                    if (route.readyAt >= startedAt + maxDurationMs) {
+                        route.failure += ' Retry would exceed the task time budget.';
+                        break;
+                    }
+                    const label = route.retry.rateLimited ? 'RATE LIMIT HIT' : 'PROVIDER RETRY';
+                    yield `\n[${label}]: Retrying in ${Math.ceil(waitMs / 1000)}s (Attempt ${route.attempts}/${route.retry.limit})...\n`;
+                    if (!await waitForRetryDelay(waitMs, providerSignal)) break;
+                }
+                if (providerSignal.aborted || performance.now() - startedAt >= maxDurationMs) break;
+                const { candidate } = route;
+                route.attempts++;
+                let receivedDelta = false;
                 try {
-                    const candidates = getBrainCandidates(this.name);
-                    let stream: Awaited<ReturnType<OpenAI['chat']['completions']['create']>> | null = null;
-                    const providerErrors: string[] = [];
-                    let activeProviderLabel = '';
-                    for (const candidate of candidates) {
-                        if (signal?.aborted) break;
-                        try {
-                            const client = getClientFor(candidate.baseURL, candidate.apiKey);
-                            activeProviderLabel = `${candidate.provider}:${candidate.model}`;
-                            stream = await client.chat.completions.create({
-                                model: candidate.model,
-                                messages: this.history.map(message => message.role === 'system'
-                                    ? { ...message, content: `${message.content}\nCurrent host date and time: ${clock.format(new Date())}.` }
-                                    : message) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-                                stream: true,
-                                max_tokens: process.env.MAX_TOKENS ? parseInt(process.env.MAX_TOKENS) : undefined,
-                                ...toolsConfig
-                            }, { signal });
-                            break;
-                        } catch (providerError: any) {
-                            const formatted = formatProviderFailure(candidate, providerError);
-                            providerErrors.push(formatted);
-                            if (retryAttempt === 0) yield `\n[${this.name} BRAIN FALLBACK]: ${formatted}`;
-                        }
-                    }
-                    if (signal?.aborted) break;
-                    if (!stream) {
-                        const guidance =
-                            '\nTry: 1) set LOCAL_BASE_URL correctly, 2) run local server, 3) switch BRAIN_MODE to local/hybrid, 4) update cloud model/key/quota.';
-                        throw new Error(`All brain providers failed.\n${providerErrors.join('\n')}${guidance}`);
-                    }
-                    
-                    if (retryAttempt === 0) yield `\n[${this.name} BRAIN ROUTE]: ${activeProviderLabel}\n`;
+                    const client = getClientFor(candidate.baseURL, candidate.apiKey);
+                    const stream = await client.chat.completions.create({
+                        model: candidate.model,
+                        messages: this.history.map(message => message.role === 'system'
+                            ? { ...message, content: `${message.content}\nCurrent host date and time: ${clock.format(new Date())}.` }
+                            : message) as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+                        stream: true,
+                        max_tokens: process.env.MAX_TOKENS ? parseInt(process.env.MAX_TOKENS) : undefined,
+                        ...toolsConfig
+                    }, { signal: providerSignal });
+                    if (providerSignal.aborted) break;
+                    yield `\n[${this.name} BRAIN ROUTE]: ${candidate.provider}:${candidate.model}\n`;
 
                     const answer = createPublicAnswer();
                     for await (const chunk of stream) {
-                        if (signal?.aborted) break;
+                        if (providerSignal.aborted) break;
                         const delta = chunk.choices[0]?.delta;
+                        if (delta?.content || delta?.tool_calls?.length) receivedDelta = true;
                         
                         if (delta?.content) {
                             const visible = answer.push(delta.content);
@@ -354,32 +382,25 @@ export abstract class BaseAgent {
                         }
                     }
 
-                    if (!signal?.aborted) {
-                        const tail = answer.finish();
-                        currentResponse += tail;
-                        if (!options.onAnswer && tail) yield tail;
-                    }
+                    if (providerSignal.aborted) break;
+                    const tail = answer.finish();
+                    currentResponse += tail;
+                    if (!options.onAnswer && tail) yield tail;
+                    route.attempts = route.readyAt = 0;
+                    route.retry = undefined;
+                    route.failure = '';
                     streamSuccess = true;
                 } catch (error: any) {
-                    if (signal?.aborted) break;
-                    const message = error.message || '';
-                    const isRateLimit = message.includes('429') || message.toLowerCase().includes('rate limit') || message.toLowerCase().includes('resourceexhausted');
-                    
-                    if (isRateLimit && retryAttempt < MAX_RETRIES - 1) {
-                        retryAttempt++;
-                        const backoffMs = Math.min(2000 * Math.pow(1.5, retryAttempt), 30000);
-                        yield `\n[RATE LIMIT HIT]: Retrying in ${Math.round(backoffMs/1000)}s (Attempt ${retryAttempt}/${MAX_RETRIES})...\n`;
-                        const delayCompleted = await waitForRetryDelay(backoffMs, signal);
-                        if (!delayCompleted || signal?.aborted) break;
-                        currentResponse = "";
-                        currentToolCalls = {};
-                    } else {
-                        const errorMessage = `\n[${this.name} SYSTEM ERROR]: ${error.message}`;
-                        yield errorMessage;
-                        this.history.push({ role: 'assistant', content: errorMessage });
-                        keepRunning = false;
+                    if (providerSignal.aborted) break;
+                    route.failure = formatProviderFailure(candidate, error);
+                    // Never replay a partially delivered answer or execute a partial tool call.
+                    if (receivedDelta) {
+                        interruptedStream = true;
                         break;
                     }
+                    route.retry = providerRetry(error, route.attempts);
+                    route.readyAt = performance.now() + (route.retry?.delayMs ?? 0);
+                    if (route.attempts === 1) yield `\n[${this.name} BRAIN FALLBACK]: ${route.failure}\n`;
                 }
             }
 
@@ -387,8 +408,17 @@ export abstract class BaseAgent {
                 yield `\n[INTERRUPTED BY ESC]`;
                 break;
             }
-
-            if (!keepRunning) continue;
+            if (!streamSuccess) {
+                const failures = routes.map(route => route.failure).filter(Boolean).join('\n');
+                const reason = interruptedStream ? 'Stream interrupted. Partial output was not retried.' :
+                    'All brain providers failed. Check model, endpoint, credentials and quota.';
+                const errorMessage = deadline.aborted || performance.now() - startedAt >= maxDurationMs
+                    ? `\n[${this.name} LOOP STOP]: Time budget exceeded (${maxDurationMs}ms).`
+                    : `\n[${this.name} SYSTEM ERROR]: ${reason}\n${failures}`;
+                yield errorMessage;
+                this.history.push({ role: 'assistant', content: errorMessage });
+                break;
+            }
 
             const toolCallsArray = Object.values(currentToolCalls);
             if (!toolSchemas.length && toolCallsArray.length > 0) {
@@ -426,14 +456,22 @@ export abstract class BaseAgent {
                         }
                     });
 
+                    if (!options.onAnswer) {
+                        for await (const result of completionOrder(toolExecPromises)) {
+                            if (signal?.aborted) break;
+                            if (result.status === 'fulfilled') {
+                                const { name, resultStr } = result.value;
+                                yield `\n[${this.name} TOOL RESULT (${name})]: ${resultStr.replace(/\s+/g, ' ').substring(0, 100)}...\n`;
+                            }
+                        }
+                    }
+                    // The next model request always gets results in the original call order.
                     const results = await Promise.allSettled(toolExecPromises);
                     if (signal?.aborted) break;
                     for (const res of results) {
-                        if (signal?.aborted) break;
                         if (res.status === 'fulfilled') {
                             const { id, name, resultStr } = res.value;
                             this.history.push({ role: 'tool', tool_call_id: id, name, content: resultStr });
-                            if (!options.onAnswer) yield `\n[${this.name} TOOL RESULT (${name})]: ${resultStr.replace(/\s+/g, ' ').substring(0, 100)}...\n`;
                         }
                     }
                 } else {

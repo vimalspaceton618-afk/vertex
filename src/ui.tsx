@@ -14,18 +14,18 @@ import path from 'path';
 import os from 'os';
 import type { AgentManager } from './core/agent/AgentManager.js';
 import { isEvidenceOnlyTriage } from './core/agent/evidence-only-triage.js';
-import { serializeDaemonPrompt } from './core/daemon-payload.js';
+import { daemonAvailable, serializeDaemonPrompt } from './core/daemon-payload.js';
 import { NcbiFetchTool, UniProtFetchTool, PubChemSearchTool, PubMedSearchTool, ArxivSearchTool } from './tools/ScienceSkills.js';
 import { collectHealthStatus, formatHealthReport } from './core/health.js';
 import { collectDiagnostics, formatDiagnosticReport } from './core/diagnostics.js';
 import { initializeWorkspaceConfig } from './core/setup.js';
 import { describeScope } from './core/policy/PolicyEngine.js';
-import { SafetyResearchSandboxTool } from './tools/DockerSandbox.js';
 import { BrowserAgent } from './agents/BrowserAgent.js';
 import { VertexHeader, AgentStatusMonitor, PermissionPrompt, formatApprovalAction, TerminalStatus, getTerminalLayoutWidth, type TaskLifecycleStatus } from './components.js';
 import { listWorkspaceSkills, readWorkspaceSkill } from './core/skills/SkillLoader.js';
 import { forceSafeMode, getAutonomyMode } from './core/policy/ModeControl.js';
 
+type TurnTiming = { id: string; started: number; firstTextMs?: number; totalMs?: number };
 type HistoryMessage = { id: string; role: 'user' | 'assistant'; content: string; streamed?: boolean };
 const welcomeBlock = { id: 'welcome', role: 'welcome' } as const;
 
@@ -271,6 +271,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
   };
   const currentAbortController = useRef<AbortController | null>(null);
   const activeAssistantId = useRef<string | undefined>(undefined);
+  const lastTiming = useRef<TurnTiming | undefined>(undefined);
   const activePreview = useRef<ReturnType<typeof createStreamPreview> | undefined>(undefined);
 
   useEffect(() => () => {
@@ -294,6 +295,9 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     if (currentAbortController.current) {
       currentAbortController.current.abort();
       currentAbortController.current = null;
+    }
+    if (lastTiming.current?.id && lastTiming.current.id === activeAssistantId.current) {
+      lastTiming.current.totalMs = Math.round(performance.now() - lastTiming.current.started);
     }
     activePreview.current?.flush();
     activePreview.current = undefined;
@@ -364,23 +368,29 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     setTaskStage('starting');
     setIsStreaming(true);
 
+    const timing: TurnTiming = { id: assistantId, started: performance.now() };
+    lastTiming.current = timing;
     const preview = createStreamPreview(text => updateAssistant(assistantId, text));
     activePreview.current = preview;
     let fullText = '';
-    try {
-      let daemonBody = localOnly ? undefined : serializeDaemonPrompt(routedPrompt);
-      try {
-        if (daemonBody !== undefined) {
-          const statusCheck = await fetch('http://127.0.0.1:8899/status', { signal: controller.signal });
-          if (!statusCheck.ok || (await statusCheck.json())?.status !== 'running') daemonBody = undefined;
-        }
-      } catch {
-        daemonBody = undefined;
+    const receive = (chunk: string) => {
+      fullText += chunk;
+      preview.update(fullText);
+      // A routing notice can consume the first frame. Publish the first public
+      // text immediately, then leave token bursts on the normal preview timer.
+      if (timing.firstTextMs === undefined && chunk.trim() &&
+          projectConversation(fullText, true).lines.some(line => line.kind === 'text' || line.kind === 'code')) {
+        timing.firstTextMs = Math.round(performance.now() - timing.started);
+        preview.flush();
       }
+    };
+    try {
+      const daemonBody = localOnly ? undefined : serializeDaemonPrompt(routedPrompt);
+      const useDaemon = daemonBody !== undefined && await daemonAvailable(controller.signal);
 
       if (controller.signal.aborted) return;
       setTaskStage('running');
-      if (daemonBody !== undefined) {
+      if (useDaemon) {
         const response = await fetch('http://127.0.0.1:8899/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -398,8 +408,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
           const { done, value } = await reader.read();
           if (done || controller.signal.aborted) break;
           const chunk = decoder.decode(value, { stream: true });
-          fullText += chunk;
-          preview.update(fullText);
+          receive(chunk);
         }
         if (!controller.signal.aborted) fullText += decoder.decode();
       } else {
@@ -411,8 +420,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         }, controller.signal);
         for await (const chunk of stream) {
           if (controller.signal.aborted) break;
-          fullText += chunk;
-          preview.update(fullText);
+          receive(chunk);
         }
         if (!controller.signal.aborted) {
           orchestrator.recordTurn(query, fullText);
@@ -430,6 +438,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         }
       }
     } finally {
+      timing.totalMs = Math.round(performance.now() - timing.started);
       preview.cancel();
       if (currentAbortController.current === controller) {
         updateAssistant(assistantId, fullText);
@@ -955,7 +964,11 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         appendTurn(query, 'Usage: /safe-sandbox [--image alpine:latest|python:3.12-alpine|node:22-alpine] <command>');
         return;
       }
-      runImmediateTask(query, signal => new SafetyResearchSandboxTool().execute({ command, image }, message => requestConfirmation(message, signal)));
+      runImmediateTask(query, async signal => {
+        const { SafetyResearchSandboxTool } = await import('./tools/DockerSandbox.js');
+        if (signal.aborted) return '';
+        return new SafetyResearchSandboxTool().execute({ command, image }, message => requestConfirmation(message, signal));
+      });
       return;
     }
 
@@ -1258,7 +1271,15 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
   }
 
   const committed = activeIndex < 0 ? history : history.slice(0, activeIndex);
-  const diagnostics = showDetails ? projection?.diagnostics ?? [] : [];
+  const timing = lastTiming.current;
+  const diagnostics = showDetails ? [...(projection?.diagnostics ?? [])] : [];
+  if (showDetails && timing && timing.id === latest?.id) {
+    const times = [
+      timing.firstTextMs !== undefined && `First text ${timing.firstTextMs} ms`,
+      timing.totalMs !== undefined && `Total ${timing.totalMs} ms`
+    ].filter(Boolean);
+    if (times.length) diagnostics.push(times.join(' · '));
+  }
   const detailRows = Math.max(1, Math.min(6, Math.floor(rows / 4)));
   const detailPreview = conversationTail(diagnostics.map(text => ({ kind: 'text', text })), layoutWidth, detailRows);
   // Leave room for the editor, status and pet before allocating rows to a live reply.
