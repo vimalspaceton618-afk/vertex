@@ -7,7 +7,7 @@
 
 **Vertex is a terminal coding agent for Git repositories.** Ask it to trace a bug, plan a fix, edit files, and run checks. Follow the work as it streams, queue a follow-up, or interrupt a task from the keyboard.
 
-[Quick start](#quick-start) · [Update from main](#update-from-main) · [Terminal controls](#live-terminal) · [Commands](#commands) · [Performance](#response-times) · [Windows desktop](#vertex-studio)
+[Quick start](#quick-start) · [Update from main](#update-from-main) · [Terminal controls](#live-terminal) · [Commands](#commands) · [Incident review](#sentinel-and-horizon) · [Performance](#response-times) · [Windows desktop](#vertex-studio)
 
 ![Vertex terminal walkthrough with theme selection, attachments, browser research, a queued follow-up, and tool approval](docs/vertex-cli-demo.gif)
 
@@ -187,6 +187,8 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 | Set a goal | `/goal <task>` asks the agent to work toward an objective within the configured execution limits. |
 | Check the session | `/health`, `/doctor`, `/scope`, `/mode`. Use `/mode safe` to reduce autonomy for this process. |
 | Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
+| Check exported sign-ins | `/defend <file.jsonl>` runs a verified local rule pack. Use `/defend` to check installation status. |
+| Resume an incident review | `/horizon status` shows the case for this workspace. See [Sentinel and Horizon](#sentinel-and-horizon). |
 | Review incident notes | `/triage <redacted evidence>` sends the supplied text to the configured model with agent tools disabled and no previous conversation or workspace memory. |
 | Work with local skills | `/skills` lists skills. `/skills show <name>` displays the Markdown. |
 | Repeat a command | `/schedule <seconds> <command>` repeats a command at that interval while the process runs. |
@@ -240,6 +242,26 @@ Plain `--run` streams text. With `--json`, the CLI writes one complete response 
 
 > [!WARNING]
 > Headless mode declines tool confirmations by default. `--yes` automatically approves them. Use it only with trusted input in a controlled workspace.
+
+## Sentinel and Horizon
+
+Run the local sign-in detector from a built checkout. On first use, Vertex asks before installing the bundled, data-only rule pack. No model key or network access is needed.
+
+```sh
+npm start -- defend examples/defense/auth.jsonl
+```
+
+The [sample log](examples/defense/auth.jsonl) contains five failed sign-ins followed by a success. Expect two signals, one marked urgent. The report cites evidence lines for human review and takes no containment actions.
+
+**Horizon** is a separate, tool-free case workspace. Enter these commands inside Vertex to analyze the derived findings with your configured model. Check the destination and request limit before approving.
+
+```text
+/horizon start Review the timeline and identify missing evidence.
+/horizon review examples/defense/auth.jsonl
+/horizon status
+```
+
+Horizon checkpoints each completed segment, narrows the context on overflow, and pauses on quota errors. Use `/horizon resume` for an interrupted question or report. Cases persist as private plaintext files until you remove them. Review the [permissions, storage limits and recovery guide](docs/sentinel-horizon.md) before processing company data.
 
 ## Response times
 

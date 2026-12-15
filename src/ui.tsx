@@ -90,6 +90,8 @@ const COMMANDS = [
   { name: '/safe-sandbox', desc: 'Run safety research command in Docker' },
   { name: '/audit', desc: 'Run security audit on path' },
   { name: '/triage', desc: 'Analyze pasted incident evidence without tools' },
+  { name: '/defend', desc: 'Check sign-in JSONL locally or show rule status' },
+  { name: '/horizon', desc: 'Case memory: start, review, file, ask, resume, status, show, forget' },
   { name: '/nyx', desc: 'Run NyxAgent security operations' },
   { name: '/phantom', desc: 'Run PhantomAgent red-team workflow' },
   { name: '/sentinel', desc: 'Run SentinelAgent defense workflow' },
@@ -316,6 +318,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
   };
 
   const pushPromptHistory = (query: string) => {
+    if (/^\s*\/(?:defend|horizon)(?:\s|$)/i.test(query)) return;
     setPromptHistory((previous) => {
       const withoutDuplicateTail = previous[previous.length - 1] === query ? previous.slice(0, -1) : previous;
       return [...withoutDuplicateTail, query].slice(-80);
@@ -455,7 +458,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     }
   };
 
-  const runImmediateTask = (query: string, task: (signal: AbortSignal) => Promise<string>) => {
+  const runImmediateTask = (query: string, task: (signal: AbortSignal, progress: (text: string) => void) => Promise<string>, privateTask = false) => {
     const controller = new AbortController();
     currentAbortController.current = controller;
     setPromptValue('');
@@ -466,16 +469,18 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     void (async () => {
       try {
         setTaskStage('running');
-        const result = await task(controller.signal);
+        const result = await task(controller.signal, text => {
+          if (!controller.signal.aborted) updateAssistant(assistantId, text);
+        });
         if (!controller.signal.aborted) {
           updateAssistant(assistantId, result);
-          orchestratorRef.current?.recordTurn(query, result);
+          if (!privateTask) orchestratorRef.current?.recordTurn(query, result);
           setTaskStage('completed');
         }
       } catch (error: any) {
         if (!controller.signal.aborted) {
           const message = error instanceof Error ? error.message : String(error);
-          updateAssistant(assistantId, `[VERTEX ERROR] ${message}`);
+          updateAssistant(assistantId, `[VERTEX ERROR] ${privateTask ? formatApprovalAction(message) : message}`);
           setTaskStage('failed');
         }
       } finally {
@@ -517,6 +522,21 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
 
   const handlePrompt = (draft: string, remaining: string[] = []) => {
     const query = draft.trim();
+    const defense = query.match(/^\/(defend|horizon)(?:\s+([\s\S]*))?$/i);
+    if (defense) {
+      const name = defense[1].toLowerCase();
+      const args = defense[2] ?? '';
+      const label = name === 'defend' ? '/defend' : '/horizon ' + (args.match(/^[a-z]+/i)?.[0].slice(0, 12) ?? 'status');
+      runImmediateTask(label, async (signal, progress) => {
+        const { defenseCommand } = await import('./defense/commands.js');
+        return defenseCommand(name, args, { signal, progress, consent: message => {
+          if (!process.stdin.isTTY || !process.stdout.isTTY || ['1', 'true'].includes(process.env.MOCK_TTY ?? ''))
+            throw new Error('A real interactive terminal is required for approval.');
+          return requestConfirmation(message, signal);
+        } });
+      }, true);
+      return;
+    }
     if (isEvidenceOnlyTriage(query)) {
       // Keep pasted evidence local to this turn and leave pending attachments in the composer.
       void runDelegatedStream(draft, draft, true);
@@ -791,6 +811,10 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
       const seconds = parseInt(timeArg);
 
       setPromptValue('');
+      if (/^\s*\/(?:defend|horizon)(?:\s|$)/i.test(cmdToRun)) {
+        appendTurn('/schedule', 'Run this command directly. It cannot be scheduled.');
+        return;
+      }
       if (isNaN(seconds) || seconds <= 0) {
         appendTurn(query, '[SCHEDULE ERROR]: Only integer seconds are supported.');
         return;

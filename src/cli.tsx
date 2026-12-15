@@ -9,6 +9,7 @@ import { initializeWorkspaceConfig } from './core/setup.js';
 import { collectHealthStatus, formatHealthReport } from './core/health.js';
 import { describeScope, ensureScopeFile } from './core/policy/PolicyEngine.js';
 const nativeTerminal = Boolean(process.stdout.isTTY);
+const approvalTerminal = Boolean(process.stdin.isTTY && process.stderr.isTTY);
 if (process.env.MOCK_TTY === '1' || process.env.MOCK_TTY === 'true') {
   if (process.stdin) {
     process.stdin.isTTY = true;
@@ -114,6 +115,26 @@ program.command('init')
     }
   });
 
+for (const [name, description] of [
+  ['defend', 'Check sign-in JSONL locally with verified Sentinel rules. Omit the file for status.'],
+  ['horizon', 'Tool-free case analysis. Use start, ask, review, file, resume, status, show or forget.']
+] as const) {
+  program.command(name)
+    .description(description)
+    .argument('[args...]', name === 'defend' ? 'Workspace-relative JSONL file' : 'Action and optional text or path')
+    .action(async (args: string[]) => {
+      commandHandled = true;
+      const flags = program.opts();
+      if (flags.yes || flags.daemon || flags.run !== undefined) {
+        process.stderr.write('Defense commands require their own permissions. Omit --yes, --daemon and --run.\n');
+        process.exitCode = 1;
+        return;
+      }
+      const { runDefenseCli } = await import('./defense/commands.js');
+      await runDefenseCli(name, args.join(' '), Boolean(flags.json), approvalTerminal, () => ConfigManager.init());
+    });
+}
+
 // With no arguments, the documented default is the interactive TUI. Commander treats
 // a root command with subcommands as a help invocation when parse() sees no arguments,
 // so only parse explicit CLI arguments; no-argument startup falls through to the UI.
@@ -121,6 +142,12 @@ if (process.argv.length > 2) {
   await program.parseAsync(process.argv);
 }
 const options = program.opts();
+
+if (!commandHandled && /^\s*\/(defend|horizon)(?:\s|$)/i.test(options.run ?? '')) {
+  process.stderr.write('Use the dedicated vertex defend or vertex horizon command.\n');
+  process.exitCode = 1;
+  commandHandled = true;
+}
 
 if (!commandHandled) {
   ConfigManager.init();
@@ -368,7 +395,7 @@ async function runHeadless(prompt: string, asJson: boolean, autoApprove: boolean
   }
 }
 
-if (options.daemon) {
+if (options.daemon && !commandHandled) {
   import('./core/daemon.js').then(({ startDaemon, stopDaemon }) => {
     startDaemon();
     let shuttingDown = false;
@@ -388,7 +415,7 @@ if (options.daemon) {
     process.stderr.write(`[DAEMON START ERROR]: ${error.message}\n`);
     process.exitCode = 1;
   });
-} else if (options.run) {
+} else if (options.run && !commandHandled) {
   // Dependency banners must not precede streamed answers or JSON.
   process.env.DOTENV_CONFIG_QUIET = 'true';
   runHeadless(options.run, Boolean(options.json), Boolean(options.yes)).catch((error) => {
@@ -396,7 +423,7 @@ if (options.daemon) {
     process.exitCode = 1;
   });
 } else if (commandHandled) {
-  // The init/doctor subcommand completed during Commander parsing.
+  // The standalone command completed during Commander parsing.
 } else {
   // Agent modules can load on the first prompt, long after the UI import.
   // Keep dependency banners out of Ink's live region for the entire session.
