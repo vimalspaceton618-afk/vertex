@@ -15,6 +15,8 @@ const build = JSON.parse(readFileSync(new URL('../dist/vertex-build.json', impor
 assert.equal(inspectBuild().state, 'ready', 'Build the checkout with npm run build before measuring.');
 const count = Number(process.argv[2] ?? 10);
 assert(Number.isInteger(count) && count > 0 && count <= 100, 'Specify 1 to 100 samples.');
+const focus = process.argv[3] ?? 'all';
+assert(['all', 'tui', 'tui-idle'].includes(focus), 'Choose all, tui or tui-idle.');
 const timings = {};
 function record(key, value) {
   (timings[key] ??= []).push(value);
@@ -108,7 +110,8 @@ async function measure(scenario) {
       if (!interactive) return;
       if (!ready && stdout.includes('Trust this workspace')) {
         ready = now;
-        child.stdin.write('1');
+        if (focus === 'tui-idle') setTimeout(() => child.stdin.write('1'), 250);
+        else child.stdin.write('1');
       } else if (!welcome && stdout.includes('Welcome to VERTEX')) {
         welcome = now;
         child.stdin.write('sample');
@@ -124,6 +127,8 @@ async function measure(scenario) {
       assert(ready && welcome && submitted && first && completed && sentAt, stderr || stdout.slice(-300));
       record('launchToTrustMs', ready - start);
       record('launchToWelcomeMs', welcome - start);
+      record('firstInputEchoMs', submitted - welcome);
+      record('launchToInteractiveTextMs', first - start);
       record('interactivePromptToTextMs', first - submitted);
       record('interactiveTextDeliveryMs', first - sentAt);
       return;
@@ -156,8 +161,9 @@ async function measure(scenario) {
   }
 }
 
+const scenarios = focus === 'all' ? ['version', 'tui', 'reply', 'fallback', 'parallel'] : ['tui'];
 for (let n = 0; n < count; n++) {
-  for (const scenario of ['version', 'tui', 'reply', 'fallback', 'parallel']) await measure(scenario);
+  for (const scenario of scenarios) await measure(scenario);
 }
 const metrics = {};
 for (const [key, values] of Object.entries(timings)) {
@@ -166,4 +172,4 @@ for (const [key, values] of Object.entries(timings)) {
   metrics[key] = { p50: percentile(0.5), p95: percentile(0.95) };
 }
 console.log(JSON.stringify({ commit: build.commit, inputs: build.inputs, node: process.version,
-  platform: process.platform, samples: count, metrics }, null, 2));
+  platform: process.platform, focus, samples: count, metrics }, null, 2));

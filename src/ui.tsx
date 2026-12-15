@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Text, useApp, useInput, usePaste, useWindowSize, Static, type Key } from 'ink';
 import { ConversationMessage } from './terminal/ConversationMessage.js';
-import { conversationTail, projectConversation } from './terminal/conversation.js';
+import { conversationTail, hasPublicText, projectConversation } from './terminal/conversation.js';
 import { createStreamPreview } from './terminal/stream-preview.js';
 import { nextGrapheme, normalizePaste, previousGrapheme, promptBoundary } from './terminal/prompt-text.js';
 import { icons, resolveTheme } from './terminal/theme.js';
@@ -12,6 +12,8 @@ import { addAttachments, promptWithAttachments, type Attachment } from './termin
 import { VertexPet } from './terminal/VertexPet.js';
 import path from 'path';
 import os from 'os';
+import { preparePromptRuntime } from './core/agent/prompt-runtime.js';
+import { TurnTimer, timingLines } from './core/turn-timing.js';
 import type { AgentManager } from './core/agent/AgentManager.js';
 import { isEvidenceOnlyTriage } from './core/agent/evidence-only-triage.js';
 import { daemonAvailable, serializeDaemonPrompt } from './core/daemon-payload.js';
@@ -25,7 +27,7 @@ import { VertexHeader, AgentStatusMonitor, PermissionPrompt, formatApprovalActio
 import { listWorkspaceSkills, readWorkspaceSkill } from './core/skills/SkillLoader.js';
 import { forceSafeMode, getAutonomyMode } from './core/policy/ModeControl.js';
 
-type TurnTiming = { id: string; started: number; firstTextMs?: number; totalMs?: number };
+type TurnTiming = { id: string; timer: TurnTimer };
 type HistoryMessage = { id: string; role: 'user' | 'assistant'; content: string; streamed?: boolean };
 const welcomeBlock = { id: 'welcome', role: 'welcome' } as const;
 
@@ -209,6 +211,7 @@ function App({ reset, onClear }: { reset?: SessionReset; onClear: (session: Sess
       firstRun: !preferred && Boolean(process.stdin.isTTY && process.stdout.isTTY) && process.env.TERM !== 'dumb',
     };
   });
+  useEffect(preparePromptRuntime, []);
   const [theme, setTheme] = useState(startup.theme);
   const palette = resolveTheme({ ...process.env, VERTEX_UI_THEME: theme }).colors;
   return (
@@ -297,7 +300,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
       currentAbortController.current = null;
     }
     if (lastTiming.current?.id && lastTiming.current.id === activeAssistantId.current) {
-      lastTiming.current.totalMs = Math.round(performance.now() - lastTiming.current.started);
+      lastTiming.current.timer.finish();
     }
     activePreview.current?.flush();
     activePreview.current = undefined;
@@ -368,8 +371,8 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     setTaskStage('starting');
     setIsStreaming(true);
 
-    const timing: TurnTiming = { id: assistantId, started: performance.now() };
-    lastTiming.current = timing;
+    const timing = new TurnTimer(controller.signal);
+    lastTiming.current = { id: assistantId, timer: timing };
     const preview = createStreamPreview(text => updateAssistant(assistantId, text));
     activePreview.current = preview;
     let fullText = '';
@@ -378,15 +381,15 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
       preview.update(fullText);
       // A routing notice can consume the first frame. Publish the first public
       // text immediately, then leave token bursts on the normal preview timer.
-      if (timing.firstTextMs === undefined && chunk.trim() &&
-          projectConversation(fullText, true).lines.some(line => line.kind === 'text' || line.kind === 'code')) {
-        timing.firstTextMs = Math.round(performance.now() - timing.started);
+      if (timing.waitingForText && chunk.trim() && hasPublicText(fullText)) {
+        timing.firstText();
         preview.flush();
       }
     };
     try {
       const daemonBody = localOnly ? undefined : serializeDaemonPrompt(routedPrompt);
       const useDaemon = daemonBody !== undefined && await daemonAvailable(controller.signal);
+      if (daemonBody !== undefined) timing.probe(useDaemon);
 
       if (controller.signal.aborted) return;
       setTaskStage('running');
@@ -413,10 +416,12 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         if (!controller.signal.aborted) fullText += decoder.decode();
       } else {
         const orchestrator = await getOrchestrator();
+        if (controller.signal.aborted) return;
         const stream = orchestrator.delegateTask(routedPrompt, message => {
           if (controller.signal.aborted) return Promise.resolve(false);
           preview.flush();
-          return requestConfirmation(message, controller.signal);
+          const stopApproval = timing.begin('approvals');
+          return requestConfirmation(message, controller.signal).finally(stopApproval);
         }, controller.signal);
         for await (const chunk of stream) {
           if (controller.signal.aborted) break;
@@ -438,7 +443,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
         }
       }
     } finally {
-      timing.totalMs = Math.round(performance.now() - timing.started);
+      timing.finish();
       preview.cancel();
       if (currentAbortController.current === controller) {
         updateAssistant(assistantId, fullText);
@@ -1273,13 +1278,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
   const committed = activeIndex < 0 ? history : history.slice(0, activeIndex);
   const timing = lastTiming.current;
   const diagnostics = showDetails ? [...(projection?.diagnostics ?? [])] : [];
-  if (showDetails && timing && timing.id === latest?.id) {
-    const times = [
-      timing.firstTextMs !== undefined && `First text ${timing.firstTextMs} ms`,
-      timing.totalMs !== undefined && `Total ${timing.totalMs} ms`
-    ].filter(Boolean);
-    if (times.length) diagnostics.push(times.join(' · '));
-  }
+  if (showDetails && timing && timing.id === latest?.id) diagnostics.push(...timingLines(timing.timer));
   const detailRows = Math.max(1, Math.min(6, Math.floor(rows / 4)));
   const detailPreview = conversationTail(diagnostics.map(text => ({ kind: 'text', text })), layoutWidth, detailRows);
   // Leave room for the editor, status and pet before allocating rows to a live reply.

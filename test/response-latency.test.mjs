@@ -9,16 +9,18 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { APIConnectionError } from 'openai';
 import { BaseAgent } from '../dist/core/agent/BaseAgent.js';
+import { TurnTimer } from '../dist/core/turn-timing.js';
 import { providerRetry } from '../dist/core/agent/provider-retry.js';
 import { daemonAvailable } from '../dist/core/daemon-payload.js';
 import { attachmentProvider } from './attachment-provider-fixture.mjs';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 
-function runCli(t, url, json) {
+function runCli(t, url, json, timings = false) {
   const cwd = mkdtempSync(join(tmpdir(), 'vertex latency '));
   const args = [cli, '--run', 'Show a live example'];
   if (json) args.push('--json');
+  if (timings) args.push('--timings');
   const child = spawn(process.execPath, args, {
     cwd, windowsHide: true, timeout: 12000,
     env: {
@@ -57,6 +59,26 @@ test('plain --run delivers text before the provider finishes, JSON remains a sin
   json.child.stdout.setEncoding('utf8').on('data', chunk => { result += chunk; });
   assert.equal((await json.closed)[0], 0);
   assert.deepEqual(JSON.parse(result), { prompt: 'Show a live example', output: stdout.slice(0, -1) });
+});
+
+test('opt-in timings stay on stderr and contain no response or provider data', async t => {
+  const fixture = await attachmentProvider(t);
+  fixture.finishChat();
+  const { child, closed } = runCli(t, fixture.url, true, true);
+  let stdout = '', stderr = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  assert.equal((await closed)[0], 0, stderr);
+  const response = JSON.parse(stdout);
+  assert.deepEqual(Object.keys(response).sort(), ['output', 'prompt']);
+  assert.match(response.output, /Reply finished/);
+  const timings = JSON.parse(stderr);
+  assert.equal(timings.requests, 1);
+  assert.equal(timings.path, 'in-process');
+  assert.ok(timings.setupMs >= 0 && timings.firstModelMs >= 0);
+  assert.ok(timings.firstTextMs <= timings.totalMs);
+  assert.equal(timings.approvalMs, 0);
+  assert.doesNotMatch(stderr, /fixture|Show a live|Reply finished|127\.0\.0\.1|https?:/);
 });
 
 test('retry policy respects server timing, hard failures, transport failures and retry limits', () => {
@@ -158,7 +180,13 @@ test('tool follow-ups honor the first provider’s retry window within a turn', 
 
 test('pinned routes honor Retry-After and do not fall through to a second provider', async t => {
   const calls = await provider(t, (res, n) => n === 1 ? limited(res, 80) : send(res, { content: 'Ready' }));
-  const text = await read(new Fixture().stream());
+  const signal = new AbortController().signal;
+  const timer = new TurnTimer(signal);
+  const text = await read(new Fixture().stream(signal));
+  timer.finish();
+  assert.equal(timer.snapshot().requests, 2);
+  assert.ok(timer.snapshot().retryWaitMs > 0);
+  assert.ok(timer.snapshot().firstModelMs >= timer.snapshot().retryWaitMs - 1);
   assert.match(text, /RATE LIMIT HIT/);
   assert.match(text, /Ready/);
   assert.deepEqual(calls.map(c => c.url), ['/cloud/chat/completions', '/cloud/chat/completions']);

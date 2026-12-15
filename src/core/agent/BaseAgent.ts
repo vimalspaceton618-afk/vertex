@@ -3,6 +3,8 @@ import * as dotenv from 'dotenv';
 import { ToolRegistry } from '../../tools/registry.js';
 import { Message } from '../llm.js';
 import { getPluginManager } from '../../plugins/index.js';
+import { timingFor } from '../turn-timing.js';
+import { promptClock } from './prompt-runtime.js';
 import { providerRetry } from './provider-retry.js';
 import { createPublicAnswer } from './public-answer.js';
 
@@ -272,7 +274,8 @@ export abstract class BaseAgent {
     }
 
     public async *run(input: string, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal, options: AnswerOptions = {}): AsyncGenerator<string> {
-        const clock = new Intl.DateTimeFormat('en-CA', { dateStyle: 'full', timeStyle: 'long' });
+        const timing = timingFor(signal);
+        const clock = promptClock();
         const toolSchemas = this.registry.getToolsSchema();
         const toolsConfig = toolSchemas.length ? { tools: toolSchemas as any } : {};
         this.history.push({ role: 'user', content: input });
@@ -337,7 +340,10 @@ export abstract class BaseAgent {
                     }
                     const label = route.retry.rateLimited ? 'RATE LIMIT HIT' : 'PROVIDER RETRY';
                     yield `\n[${label}]: Retrying in ${Math.ceil(waitMs / 1000)}s (Attempt ${route.attempts}/${route.retry.limit})...\n`;
-                    if (!await waitForRetryDelay(waitMs, providerSignal)) break;
+                    const stopWaiting = timing?.begin('retries');
+                    const ready = await waitForRetryDelay(waitMs, providerSignal);
+                    stopWaiting?.();
+                    if (!ready) break;
                 }
                 if (providerSignal.aborted || performance.now() - startedAt >= maxDurationMs) break;
                 const { candidate } = route;
@@ -345,6 +351,7 @@ export abstract class BaseAgent {
                 let receivedDelta = false;
                 try {
                     const client = getClientFor(candidate.baseURL, candidate.apiKey);
+                    timing?.request();
                     const stream = await client.chat.completions.create({
                         model: candidate.model,
                         messages: this.history.map(message => message.role === 'system'
@@ -365,11 +372,13 @@ export abstract class BaseAgent {
                         
                         if (delta?.content) {
                             const visible = answer.push(delta.content);
+                            if (timing && visible.trim()) timing.modelOutput();
                             currentResponse += visible;
                             if (!options.onAnswer && visible) yield visible;
                         }
                         
-                        if (delta?.tool_calls) {
+                        if (delta?.tool_calls?.length) {
+                            timing?.modelOutput();
                             for (const toolCall of delta.tool_calls) {
                                 const index = toolCall.index;
                                 if (!currentToolCalls[index]) {
@@ -384,6 +393,7 @@ export abstract class BaseAgent {
 
                     if (providerSignal.aborted) break;
                     const tail = answer.finish();
+                    if (tail) timing?.modelOutput();
                     currentResponse += tail;
                     if (!options.onAnswer && tail) yield tail;
                     route.attempts = route.readyAt = 0;
@@ -438,6 +448,7 @@ export abstract class BaseAgent {
                         if (!tool) {
                             return { id: toolCall.id, name: toolName, resultStr: `[ERROR]: Tool ${toolName} not found.` };
                         }
+                        const stopTool = timing?.begin('tools');
                         try {
                             const args = JSON.parse(toolCall.function.arguments);
                             const executionResult = await awaitWithAbort<string | AsyncGenerator<string, string, unknown>>(tool.execute(args, requestConfirmation, signal), signal);
@@ -453,6 +464,8 @@ export abstract class BaseAgent {
                             return { id: toolCall.id, name: toolName, resultStr };
                         } catch (e: any) {
                             return { id: toolCall.id, name: toolName, resultStr: `[TOOL PARSE OR EXECUTION ERROR]: ${e.message}` };
+                        } finally {
+                            stopTool?.();
                         }
                     });
 
@@ -483,6 +496,7 @@ export abstract class BaseAgent {
                     
                     let resultStr = "";
                     if (tool) {
+                        const stopTool = timing?.begin('tools');
                         try {
                             const args = JSON.parse(toolCall.function.arguments);
                             const executionResult = await awaitWithAbort<string | AsyncGenerator<string, string, unknown>>(tool.execute(args, requestConfirmation, signal), signal);
@@ -494,6 +508,8 @@ export abstract class BaseAgent {
                             }
                         } catch (e: any) {
                             resultStr = `[TOOL PARSE OR EXECUTION ERROR]: ${e.message}`;
+                        } finally {
+                            stopTool?.();
                         }
                         if (signal?.aborted) break;
                     } else {

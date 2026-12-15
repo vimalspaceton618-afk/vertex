@@ -2,6 +2,7 @@
 import { once } from 'node:events';
 import { Command } from 'commander';
 import { APP_VERSION } from './version.js';
+import { TurnTimer } from './core/turn-timing.js';
 import { ConfigManager } from './core/config.js';
 import { collectDiagnostics, formatDiagnosticReport } from './core/diagnostics.js';
 import { initializeWorkspaceConfig } from './core/setup.js';
@@ -33,6 +34,7 @@ program
   .version(APP_VERSION)
   .option('--run <prompt>', 'Run in headless mode with a prompt')
   .option('--json', 'Output as JSON in headless mode')
+  .option('--timings', 'Write agent turn timings as JSON to stderr with --run')
   .option('--yes', 'Auto-approve tool confirmations in headless mode')
   .option('--daemon', 'Start the background daemon server')
   .action(() => {
@@ -339,16 +341,26 @@ async function runHeadless(prompt: string, asJson: boolean, autoApprove: boolean
     return;
   }
 
-  const { AgentManager } = await import('./core/agent/AgentManager.js');
-  const orchestrator = new AgentManager();
-  const confirm = async (msg: string) => autoApprove ? true : false;
-  const stream = orchestrator.delegateTask(routedPrompt, confirm);
+  const timingSignal = options.timings ? new AbortController().signal : undefined;
+  const hasText = timingSignal ? (await import('./terminal/conversation.js')).hasPublicText : undefined;
+  const timer = timingSignal && new TurnTimer(timingSignal);
   let output = '';
-  for await (const chunk of stream) {
-    output += chunk;
-    if (!asJson && !process.stdout.write(chunk)) await once(process.stdout, 'drain');
+  try {
+    const { AgentManager } = await import('./core/agent/AgentManager.js');
+    const orchestrator = new AgentManager();
+    const confirm = async () => autoApprove;
+    for await (const chunk of orchestrator.delegateTask(routedPrompt, confirm, timingSignal)) {
+      output += chunk;
+      if (timer?.waitingForText && chunk.trim() && hasText?.(output)) timer.firstText();
+      if (!asJson && !process.stdout.write(chunk)) await once(process.stdout, 'drain');
+    }
+    orchestrator.recordTurn(prompt, output);
+  } finally {
+    if (timer) {
+      timer.finish();
+      process.stderr.write(JSON.stringify(timer.snapshot()) + '\n');
+    }
   }
-  orchestrator.recordTurn(prompt, output);
   if (asJson) {
     process.stdout.write(`${JSON.stringify({ prompt, output }, null, 2)}\n`);
   } else {

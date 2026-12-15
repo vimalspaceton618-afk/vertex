@@ -132,6 +132,11 @@ export function projectConversation(source: string, streaming = false) {
   return { lines, diagnostics, progress: streaming ? progress : undefined };
 }
 
+export function hasPublicText(source: string) {
+  return projectConversation(source, true).lines.some(line =>
+    (line.kind === 'text' || line.kind === 'code') && line.text.trim().length > 0);
+}
+
 export function conversationTail(lines: ConversationLine[], columns: number, rows: number) {
   const result: ConversationLine[] = [];
   let remaining = rows;

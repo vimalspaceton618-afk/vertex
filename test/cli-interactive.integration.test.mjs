@@ -273,6 +273,8 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
   await waitForOutput(child, () => stdout, 'draft during streaming', 8_000, beforeFinish, () => stderr);
   assert.match(stdout.slice(beforeFinish), /const message = "hello";/);
   await screenAfter('\x0f', '[AgentManager BRAIN ROUTE]');
+  assert.match(stdout.slice(beforeFinish), /Probe \d+ ms · Setup \d+ ms · First model output \d+ ms/);
+  assert.match(stdout.slice(beforeFinish), /Requests 1/);
   assert.match(stdout.slice(beforeFinish), /First text \d+ ms · Total \d+ ms/);
   await screenAfter('\x0f', 'draft during streaming');
   await screenAfter('\x15', 'Enter send');
@@ -289,6 +291,10 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
   const decisions = provider.requests.flatMap(body => body.messages.filter(message => message.role === 'tool'));
   assert.equal(decisions.filter(message => message.content.startsWith('[USER OVERRIDE]:')).length, 2);
   assert.doesNotMatch(stdout.slice(beforeApproval), /Action Rejected|Action Approved|TASK SUMMARY/);
+
+  await screenAfter('\x0f', 'Requests 4');
+  assert.match(stdout.slice(beforeApproval), /Tools \d+ ms · Approval \d+ ms/);
+  await screenAfter('\x0f', 'Enter send');
 
   const beforeResearch = stdout.length;
   await screenAfter('Check fixture news today', 'Check fixture news today');

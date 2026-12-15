@@ -230,7 +230,7 @@ On first launch, VERTEX asks you to explicitly trust the current workspace. Gran
 
 ### Live terminal
 
-The activity line shows the current agent, tool, retry countdown, or incoming reply. Type during a reply and press Enter to queue a follow-up. Use Esc to interrupt. Press Ctrl+O for the latest streamed turn to see when the first public text arrived and how long the turn took, including tool and approval waits. Vertex keeps these timings in memory for the latest turn.
+The activity line shows the current agent, tool, retry countdown, or incoming reply. Type during a reply and press Enter to queue a follow-up. Use Esc to interrupt. Press **Ctrl+O** to see how long the latest streamed turn spent on setup, model requests, retries, tools and approvals. Server-side timings are unavailable when a daemon runs the task. These counters stay in memory.
 
 For coral accents on a dark teal terminal, choose **Lagoon** in `/theme` and set your terminal profile background to `#002B36`. VERTEX leaves the terminal background and saved theme under your control. The header stays in scrollback, so use `/clear` to redraw it after changing themes.
 
@@ -305,13 +305,22 @@ Plain `--run` streams the response as it arrives. Use `--json` when a script exp
 
 ### Measure response latency
 
+To measure an agent turn with your configured provider, use the following command. It sends the prompt to that provider and may use your API quota.
+
+```sh
+vertex --run "Reply with OK" --json --timings
+```
+
+The usual reply goes to standard output. The timing record goes to standard error. See [how to read a turn](docs/first-prompt.md) for the meaning of each field.
+
 After `npm ci`, run the benchmark in the checkout.
 
 ```sh
 npm run bench:latency -- 20
+npm run bench:latency -- 20 tui
 ```
 
-This runs 20 samples per scenario in temporary workspaces with loopback provider fixtures. It needs no model key. The [latency report](docs/response-latency.md) explains the measurements and retry policy.
+The first command covers all scenarios. The second runs just the first interactive prompt. Both use 20 samples per scenario with temporary workspaces and a provider running on loopback. Neither needs a model key. The [latency report](docs/response-latency.md) explains the original measurements and retry policy.
 
 ## Commands
 
