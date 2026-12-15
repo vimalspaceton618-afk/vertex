@@ -5,7 +5,7 @@
 [![Node.js 22 or newer](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](package.json)
 [![Proprietary license](https://img.shields.io/badge/license-proprietary-555555)](LICENSE)
 
-**Vertex is a terminal coding agent for Git repositories.** Ask it to trace a bug, plan a fix, edit files, and run checks. Follow the work as it streams, queue a follow-up, or interrupt a task from the keyboard.
+**Vertex brings defensive security and autonomous coding agents to the terminal.** Monitor a local sign-in log with Sentinel, resume an encrypted incident review with Horizon, or ask a coding agent to trace a bug, edit files and run checks. Follow the work as it streams, queue a follow-up or interrupt a task from the keyboard.
 
 [Quick start](#quick-start) · [Update from main](#update-from-main) · [Terminal controls](#live-terminal) · [Commands](#commands) · [Incident review](#sentinel-and-horizon) · [Performance](#response-times) · [Windows desktop](#vertex-studio)
 
@@ -188,6 +188,7 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 | Check the session | `/health`, `/doctor`, `/scope`, `/mode`. Use `/mode safe` to reduce autonomy for this process. |
 | Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
 | Check exported sign-ins | `/defend <file.jsonl>` runs a verified local rule pack. Use `/defend` to check installation status. |
+| Monitor new sign-ins | `/defend --watch <file.jsonl>` follows a local export in the foreground. Press Esc to stop. |
 | Resume an incident review | `/horizon status` shows the case for this workspace. See [Sentinel and Horizon](#sentinel-and-horizon). |
 | Review incident notes | `/triage <redacted evidence>` sends the supplied text to the configured model with agent tools disabled and no previous conversation or workspace memory. |
 | Work with local skills | `/skills` lists skills. `/skills show <name>` displays the Markdown. |
@@ -253,6 +254,14 @@ npm start -- defend examples/defense/auth.jsonl
 
 The [sample log](examples/defense/auth.jsonl) contains five failed sign-ins followed by a success. Expect two signals, one marked urgent. The report cites evidence lines for human review and takes no containment actions.
 
+For **continuous monitoring**, use the following command. Sentinel reads the current file from the beginning and follows new, newline-terminated records until you press **Ctrl+C**. Inside Vertex use `/defend --watch examples/defense/auth.jsonl` and press **Esc** to stop. The sample is static. Choose an updating export to see new events.
+
+```sh
+npm start -- defend --watch examples/defense/auth.jsonl
+```
+
+Sentinel correlates failures across accounts and sources, flags subsequent successes and suppresses repeated records with stable IDs. The [monitoring guide](docs/sentinel-horizon.md#monitor-a-growing-log) covers rotation, coverage gaps, machine-readable output and synthetic benchmark results.
+
 **Horizon** is a separate, tool-free case workspace. Enter these commands inside Vertex to analyze the derived findings with your configured model. Check the destination and request limit before approving.
 
 ```text
@@ -261,7 +270,7 @@ The [sample log](examples/defense/auth.jsonl) contains five failed sign-ins foll
 /horizon status
 ```
 
-Horizon checkpoints each completed segment, narrows the context on overflow, and pauses on quota errors. Use `/horizon resume` for an interrupted question or report. Cases persist as private plaintext files until you remove them. Review the [permissions, storage limits and recovery guide](docs/sentinel-horizon.md) before processing company data.
+Horizon encrypts each completed segment, narrows the context on overflow and pauses on quota errors. Use `/horizon resume` for an interrupted question or report. If status reports a legacy plaintext case, run `/horizon encrypt` once before continuing. Back up the matching local key separately. Losing the key makes the case unreadable. See the [permissions, storage limits and recovery guide](docs/sentinel-horizon.md#checkpoint-storage-and-migration).
 
 ## Response times
 

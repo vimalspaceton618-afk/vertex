@@ -1,10 +1,10 @@
 import { unlinkSync } from 'node:fs';
 import { dataPath, publish, readInput, readPrivate, sha256, workspaceId, type Consent } from './storage.js';
 import { mask, type Analyst, type Pause } from './provider.js';
+import { MAX_STATE, readCase, writeCase, forgetCase } from './checkpoint.js';
 import { defend } from './sentinel.js';
 
 const MAX_INPUT = 16 * 1024 * 1024;
-const MAX_STATE = 16 * 1024 * 1024;
 const MAX_STEPS = 2048;
 const MIN_WINDOW = 1024;
 type Step = { excerpt: string; note: string; offset: number; end: number };
@@ -20,12 +20,10 @@ type Options = {
   calls?: number; window?: number;
 };
 
-const usage = 'horizon start <goal> | review <auth.jsonl> | ask <text> | file <notes.txt> | resume [same file] | status | show [step] | forget';
+const usage = 'horizon start <goal> | review <auth.jsonl> | ask <text> | file <notes.txt> | resume [same file] | status | show [step] | encrypt | forget';
 const validNumber = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 
-function load(name: string, workspace: string) {
-  const raw = readPrivate(name, MAX_STATE);
-  if (raw === undefined) return;
+function validate(raw: string, workspace: string) {
   try {
     const s: Session = JSON.parse(raw);
     const p = s.pending;
@@ -124,23 +122,34 @@ export async function horizon(command: string, arg: string, options: Options): P
   const { consent, signal, getAnalyst, progress } = options;
   signal.throwIfAborted();
   const workspace = workspaceId();
-  const name = workspace + '.json';
   const readOnly = command === 'show' || command === 'status';
-  if (!['start', 'ask', 'file', 'review', 'resume', 'status', 'show', 'forget'].includes(command)) return usage;
+  if (!['start', 'ask', 'file', 'review', 'resume', 'status', 'show', 'encrypt', 'forget'].includes(command)) return usage;
   const unlock = readOnly ? undefined : acquire(workspace);
   try {
-    const saved = load(name, workspace);
+    const checkpoint = readCase(workspace);
+    const saved = checkpoint && validate(checkpoint.text, workspace);
     if (command === 'start') {
       if (saved) throw new Error('A Horizon case exists. Resume it or explicitly forget it first.');
       const goal = mask(arg).trim();
       if (!goal || goal.length > 1200) throw new Error('Provide a redacted goal of 1–1200 characters.');
       const state: Session = { version: 1, workspace, goal, steps: [], status: 'ready',
         window: bounded(options.window, 16000, MIN_WINDOW, 65536) };
-      publish(name, JSON.stringify(state));
+      writeCase(workspace, JSON.stringify(state), 'create');
       return 'Horizon ready. Use horizon review for local findings, horizon ask for text or horizon file for a redacted document.';
     }
-    if (!saved) return 'No Horizon case in this workspace. ' + usage;
-    if (command === 'status') return describe(saved);
+    if (!saved || !checkpoint) return 'No Horizon case in this workspace. ' + usage;
+    if (command === 'status') return describe(saved) +
+      (checkpoint.legacy ? ' · legacy plaintext · run horizon encrypt' : ' · encrypted');
+    if (command === 'encrypt') {
+      if (!checkpoint.legacy) return 'Horizon case is already encrypted.';
+      if (!await consent('Encrypt the legacy checkpoint in place and create a local key in ~/.vertex-horizon-keys?'))
+        return 'Legacy checkpoint unchanged.';
+      signal.throwIfAborted();
+      writeCase(workspace, checkpoint.text, 'migrate');
+      return 'Encrypted Horizon checkpoint. Back up the matching key separately.';
+    }
+    if (checkpoint.legacy && command !== 'forget')
+      throw new Error('Legacy plaintext case. Use horizon encrypt before continuing.');
     if (command === 'show') {
       const index = arg ? Number(arg) : saved.steps.length;
       if (!Number.isSafeInteger(index) || index < 1 || index > saved.steps.length)
@@ -148,9 +157,10 @@ export async function horizon(command: string, arg: string, options: Options): P
       return 'Segment ' + index + '\n' + mask(saved.steps[index - 1].note);
     }
     if (command === 'forget') {
-      if (!await consent('Permanently remove this workspace’s Horizon checkpoint and notes?')) return 'Kept Horizon case.';
+      const target = checkpoint.legacy ? 'plaintext checkpoint' : 'encrypted checkpoint and its local key';
+      if (!await consent('Permanently remove this workspace’s Horizon ' + target + '?')) return 'Kept Horizon case.';
       signal.throwIfAborted();
-      unlinkSync(dataPath(name));
+      forgetCase(workspace, checkpoint.legacy);
       return 'Removed Horizon checkpoint. Original documents were left untouched.';
     }
     if (saved.pending && command !== 'resume') throw new Error('A document is pending. Resume it before adding another.');
@@ -173,7 +183,7 @@ export async function horizon(command: string, arg: string, options: Options): P
     const calls = bounded(options.calls, 16, 1, 2048);
     const source = command === 'review' ? 'local findings' : file ? 'document text' : 'submitted text';
     const allowed = await consent('Send Horizon goal, prior notes and ' + source + ' (' + input.length + ' characters) to\n' +
-      analyst.label + '\nUp to ' + calls + ' requests. May consume credits. Save private notes on disk. No tools.');
+      analyst.label + '\nUp to ' + calls + ' requests. May consume credits. Save encrypted notes on disk. No tools.');
     signal.throwIfAborted();
     if (!allowed) {
       options.onPause?.('declined');
@@ -187,7 +197,7 @@ export async function horizon(command: string, arg: string, options: Options): P
       const data = JSON.stringify(saved);
       storedBytes = Buffer.byteLength(data);
       if (storedBytes > MAX_STATE) throw new Error('Checkpoint capacity reached. Previous state preserved.');
-      publish(name, data, true);
+      writeCase(workspace, data, 'update', checkpoint.keyId);
     };
     save('running');
     let overflowPayload: string | undefined;

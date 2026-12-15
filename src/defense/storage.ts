@@ -19,8 +19,8 @@ function checkPrivate(stat: ReturnType<typeof fstatSync>) {
 
 // Private data is never loaded from a repository or a path supplied by a model.
 export function dataPath(name: string, create = false) {
-  if (!/^[a-z0-9-]+\.(json|lock)$/.test(name)) throw new Error('Invalid storage name.');
-  const dir = join(realpathSync(homedir()), '.vertex-defense');
+  if (!/^[a-z0-9-]+\.(json|lock|key)$/.test(name)) throw new Error('Invalid storage name.');
+  const dir = join(realpathSync(homedir()), name.endsWith('.key') ? '.vertex-horizon-keys' : '.vertex-defense');
   if (create) {
     try { mkdirSync(dir, { mode: 0o700 }); }
     catch (e: any) { if (e.code !== 'EEXIST') throw e; }
@@ -56,7 +56,7 @@ function readBounded(file: string, max: number, privateFile: boolean) {
   } finally { closeSync(fd); }
 }
 
-export function readInput(name: string, extensions: RegExp, max: number) {
+export function inputPath(name: string, extensions: RegExp) {
   if (isAbsolute(name) || !extensions.test(name) || /[:\x00-\x1f]/.test(name) ||
       name.split(/[\\/]/).some(p => p.startsWith('.') && p !== '.'))
     throw new Error('Choose a non-hidden, workspace-relative input file of the supported type.');
@@ -71,7 +71,11 @@ export function readInput(name: string, extensions: RegExp, max: number) {
     if (lstatSync(current).isSymbolicLink()) throw new Error('Linked inputs are not supported.');
   }
   if (relative(root, realpathSync(path)) !== rel) throw new Error('Unstable input path.');
-  return readBounded(path, max, false).replace(/^\uFEFF/, '');
+  return path;
+}
+
+export function readInput(name: string, extensions: RegExp, max: number) {
+  return readBounded(inputPath(name, extensions), max, false).replace(/^\uFEFF/, '');
 }
 
 export function readPrivate(name: string, max: number) {
@@ -82,7 +86,7 @@ export function readPrivate(name: string, max: number) {
 // Publish a complete file. An install cannot replace an existing artifact.
 export function publish(name: string, text: string, replace = false) {
   const destination = dataPath(name, true);
-  const temp = dataPath(randomUUID() + '.json');
+  const temp = dataPath(randomUUID() + (name.endsWith('.key') ? '.key' : '.json'));
   const fd = openSync(temp, 'wx', 0o600);
   try {
     try {

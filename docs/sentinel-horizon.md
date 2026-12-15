@@ -20,21 +20,53 @@ Expect **6 accepted records, 2 signals, 1 urgent**. Lines 1 and 5 mark repeated 
 Supply a workspace-relative UTF-8 `.jsonl` file with one JSON object per line. Convert exports into this format first. Raw Windows event databases are unsupported.
 
 ```json
-{"timestamp":"2026-01-01T12:00:00Z","account":"demo-user","source":"demo-device","eventId":4625}
+{"timestamp":"2026-01-01T12:00:00Z","account":"demo-user","source":"demo-device","eventId":4625,"recordId":"demo-device-718"}
 ```
 
 - Use an ISO timestamp with seconds, an explicit time zone and at most three fractional digits. Use consistent account and source identifiers. Each string must be nonempty and at most 256 characters.
 - Supply numeric `eventId` 4624 or 4625, or `outcome` equal to `success` or `failure`. Inconsistent fields are skipped. Check the skipped count before drawing conclusions.
-- The analyzer sorts by time, breaking ties by original line number. It counts events as submitted. Deduplicate repeated exports first.
-- The input limits are 8 MiB, 100,000 lines and 16,384 characters per record. Use an ordinary workspace file without symbolic or hard links. Hidden paths are excluded.
+- Optional `recordId` must be a nonempty string of up to 256 characters, unique across the stream. Prefix device-local IDs with a stable device identifier. Sentinel remembers the last 100,000 accepted IDs and counts repeats as `duplicate`, including across file rotations. It counts every valid record without an ID.
+- The analyzer sorts by time within a read, breaking ties by original line number. The one-time commands `defend` and `horizon review` read the whole file, up to 8 MiB and 100,000 lines. Each record can contain up to 16,384 characters. Use an ordinary workspace file without symbolic or hard links. Hidden paths are excluded.
 
 | Signal | Rule in the inclusive five-minute window |
 | --- | --- |
 | Repeated failures | Five failures for one account and source. A success resets that pair. |
 | Multiple accounts | One source has failures for at least five distinct accounts. |
+| Multiple sources | At least five distinct sources have failures for one account. A success for the account resets this count. |
 | Success after failures | A success for the same account and source follows at least five failures. Prioritize review. |
+| Success after multiple sources | A success follows failures for the account from five or more sources. Prioritize review. If both success rules match, Sentinel reports the same-source finding once. |
 
-These thresholds are starting values for this rule pack. They need validation against local traffic. The report shows at most 50 findings with urgent signals first, the omitted count and source line references. It excludes the raw records, accounts and sources. No finding establishes compromise or certifies that a system is clean.
+These thresholds are starting values for this rule pack. They need validation against local traffic. Each report shows at most 50 findings with urgent signals first, the omitted count and source line references. It excludes the raw records, accounts, sources and record IDs. No finding establishes compromise or certifies that a system is clean.
+
+### Monitor a growing log
+
+Select an existing JSONL export inside the workspace. This command runs in the foreground and needs no model or network access.
+
+```sh
+npm start -- defend --watch examples/defense/auth.jsonl
+```
+
+The sample prints an initial report and then waits. Point the command at a growing export to monitor new activity. Stop with **Ctrl+C** in a shell or **Esc** after `/defend --watch events.jsonl` in Vertex. The terminal keeps session totals and an urgent evidence reference visible across routine batches. For automation, install the rules interactively first, then run `vertex defend --watch events.jsonl --json`. Standard output contains one JSON object per line. Check the `event` field for `watching`, `batch`, `waiting`, `resumed`, `rotation` and `stopped`. A batch has its own counts, a file generation and cumulative `totals`. The command waits for output writes to finish before reading more input.
+
+**Coverage limits**
+
+- Each start reads from byte zero. Sentinel processes up to 96 KiB per read and checks for more data roughly once a second when idle. Terminate each record with a newline. A partial record waits for completion. Invalid UTF-8, malformed records and lines over 65,536 bytes count as skipped. Empty lines are ignored.
+- Feed records in time order. A record older than the last accepted timestamp of a preceding batch counts as `late` and stays out of correlation. The detector stops with an error above 100,000 failures in a five-minute window. Investigate gaps and preserve the original log.
+- Sentinel follows the same path after replacement and waits if it temporarily disappears. A change of file identity, shrinking file or change to the last 256 bytes already read begins a new generation. The correlation window continues across generations. An unfinished line is discarded on rotation with a notice. For cross-file evidence, match `firstGeneration` and `firstLine` to the earlier file and `generation` and `line` to the later one.
+- Fast rotations can lose unread events. Rewriting a file with an identical checked tail can go unnoticed. Restarting forgets the offset, remembered IDs and window. Keep an independent log archive and reconcile gaps against it. Monitoring never forwards batches to Horizon or changes user accounts.
+
+### Reproduce the synthetic evaluation
+
+Run `npm run build` and then `node scripts/bench-defense.mjs 250000`. The script creates a temporary home and generated export, runs the detector and removes its fixtures. On Linux with Node.js 24.24.0, three runs replayed 250,000 rows each at 49,109 to 61,661 rows per second, with a median of 59,536. Each accepted 237,500 records and suppressed 12,500 duplicates. This measures local reads, parsing and correlation. It excludes fixture generation, idle waits, terminal rendering and provider calls.
+
+| Scenario outcome | Count |
+| --- | ---: |
+| Labeled incidents flagged | 3 |
+| Benign scenarios left unflagged | 4 |
+| Benign scenarios flagged | 2 |
+| Labeled incidents missed | 1 |
+
+The ten hand-labeled examples deliberately include ambiguous cases. Stale client credentials and ordinary use of a shared workstation raised false alarms. An incident with only a successful sign-in went undetected. These examples illustrate the limits of sign-in evidence. Validate on representative, independently labeled data before relying on these rules for operational decisions.
 
 ### Installation boundary
 
@@ -63,7 +95,8 @@ Use a trusted directory. Inside the Vertex terminal, try the following commands 
 | `status` | Inspect state, completed segment count and pending position. |
 | `resume` | Continue a pending question or report with fresh approval. For a pending file use `resume <same file>`. |
 | `show [number]` | Read a saved response by segment number. Defaults to the last completed segment. |
-| `forget` | Ask for confirmation before deleting the local checkpoint. Leaves source files and the installed rules in place. |
+| `encrypt` | Ask for confirmation before migrating an existing plaintext checkpoint in place. No provider call. |
+| `forget` | Ask for confirmation before deleting the local checkpoint and its key. Leaves source files, backups and the installed rules in place. |
 
 ### Before approving a request
 
@@ -86,14 +119,24 @@ If the process stops, relaunch Vertex in the same directory, check `status` and 
 | --- | --- |
 | `VERTEX_HORIZON_MAX_CALLS` | 16 requests per approval by default, configurable from 1 to 2,048. Context retries count. |
 | `VERTEX_HORIZON_WINDOW_CHARS` | 16,000 by default for new cases, configurable from 1,024 to 65,536. This is a character budget for evidence and recall. Token counts vary by model. |
-| Case | Up to 2,048 segments and a 16 MiB checkpoint. Review notes before reaching capacity. |
+| Case | Up to 2,048 segments and 16 MiB before encryption and Base64 encoding. Review notes before reaching capacity. |
 | Input | 1,200 characters for the goal, 64,000 for an inline request, 16 MiB for a file. |
 | Provider | Two-minute timeout per request and 768 requested output tokens. |
 
-**Privacy.** Checkpoints live under `~/.vertex-defense`, keyed by the resolved working directory. Files are plaintext with restricted Unix permissions. On Windows protect the directory with your account permissions. Stored data includes the goal, pending inline text, document digests, offsets, short evidence excerpts and model notes. Common secret patterns are masked on a best-effort basis. Redact before use. Vertex does not capture raw keystrokes, drafts or unrelated chat for Horizon. Clearing the terminal does not delete a case or provider records.
+### Checkpoint storage and migration
+
+New cases use AES-256-GCM. Each save gets a fresh random 12-byte nonce and a 16-byte authentication tag. The checkpoint is bound to its format and the hash of the resolved workspace path. Open it from the same directory. A missing key, failed authentication or mismatched workspace stops the operation.
+
+- The checkpoint lives at `~/.vertex-defense/<workspace-hash>.json`. Its random 32-byte key lives in a separate file at `~/.vertex-horizon-keys/<workspace-hash>.key`. Vertex creates private directories and files with Unix modes 0700 and 0600. On Windows restrict access to both directories through your account permissions.
+- Back up the matching key separately. Losing it makes the encrypted case unreadable. Anyone who can read both files can open the case. For stronger isolation use a dedicated OS account and protect the host and backups. The local key file offers no protection against a compromised account.
+- Run `npm start -- horizon status` in an existing checkout. If it reports **legacy plaintext**, use `npm start -- horizon encrypt` and confirm once. This preserves pending work and notes. Check status again before resuming. You can also decline and leave the case unchanged or use `forget`. Earlier plaintext backups remain sensitive.
+
+Stored data includes the goal, pending inline text, document digests, offsets, short evidence excerpts and model notes. Common secret patterns are masked on a best-effort basis. Redact before use. Vertex does not capture raw keystrokes, drafts or unrelated chat for Horizon. Clearing the terminal does not delete a case or provider records.
 
 ## Engineering references
 
+- [NIST SP 800-137](https://csrc.nist.gov/pubs/sp/800/137/final) provides background on continuous security monitoring. [Node.js file system documentation](https://nodejs.org/api/fs.html#inodes) explains platform and file replacement behavior.
+- [OWASP cryptographic storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html) and [Node.js authenticated encryption](https://nodejs.org/api/crypto.html) informed the checkpoint design.
 - [NIST SP 800-61 Rev. 3](https://csrc.nist.gov/pubs/sp/800/61/r3/final) informed the separation of detection, response decisions and recovery.
 - [Microsoft audit logon events](https://learn.microsoft.com/en-us/windows/security/threat-protection/auditing/audit-logon) defines the Windows event IDs. The correlation thresholds are Vertex design choices.
 - [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html) and [excessive agency guidance](https://genai.owasp.org/llmrisk/llm062025-excessive-agency/) informed data minimization, restricted tools and explicit approvals.

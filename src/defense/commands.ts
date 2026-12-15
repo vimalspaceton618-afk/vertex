@@ -1,10 +1,11 @@
+import { watchLog } from './watch.js';
 import { horizon } from './horizon.js';
 import { analyst } from './provider.js';
 import { defend, formatDefense } from './sentinel.js';
 import { safeText, type Consent } from './storage.js';
 
 type Request = {
-  signal: AbortSignal; consent: Consent; progress?: (text: string) => void; json?: boolean;
+  signal: AbortSignal; consent: Consent; progress?: (text: string) => void | Promise<void>; json?: boolean;
   configure?: () => void; onPause?: (reason: string) => void;
 };
 
@@ -12,6 +13,11 @@ export async function defenseCommand(name: string, args: string, request: Reques
   const { signal, consent, progress, json } = request;
   const path = (arg: string) => arg.replace(/^"([^"]+)"$/, '$1');
   if (name === 'defend') {
+    const watch = args.match(/^--watch(?:\s+([\s\S]+))?$/);
+    if (watch) {
+      if (!progress) throw new Error('Watch requires an output stream.');
+      return watchLog(path(watch[1] ?? ''), consent, signal, progress, json);
+    }
     const report = await defend(path(args), consent, signal);
     return json ? JSON.stringify(report) : formatDefense(report);
   }
@@ -55,7 +61,16 @@ export async function runDefenseCli(name: string, args: string, json: boolean, t
     let paused: string | undefined;
     const output = await defenseCommand(name, args.trim(), {
       signal: controller.signal, consent, json, configure, onPause: reason => { paused = reason; },
-      progress: text => process.stderr.write(text + '\n')
+      progress: text => {
+        if (name !== 'defend') {
+          process.stderr.write(text + '\n');
+          return;
+        }
+        // Wait for a slow downstream consumer before reading the next batch.
+        return new Promise<void>((resolve, reject) => {
+          process.stdout.write(text + '\n', error => error ? reject(error) : resolve());
+        });
+      }
     });
     process.stdout.write(output + '\n');
     if (controller.signal.aborted) process.exitCode = 130;
