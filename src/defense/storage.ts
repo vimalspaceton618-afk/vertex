@@ -99,3 +99,28 @@ export function publish(name: string, text: string, replace = false) {
     try { unlinkSync(temp); } catch (e: any) { if (e.code !== 'ENOENT') throw e; }
   }
 }
+
+export function acquire(workspace: string, label = 'Horizon') {
+  const name = workspace + '.lock';
+  const busy = () => new Error(label + ' is locked. Wait for the active session to finish.');
+  const create = () => publish(name, String(process.pid));
+  try { create(); }
+  catch (error: any) {
+    if (error.code !== 'EEXIST') throw error;
+    // Serialize recovery and re-read the owner under the recovery lock. A
+    // crashed client must not block tomorrow's resume. Signal 0 checks liveness only.
+    const recovery = workspace + '-reclaim.lock';
+    try { publish(recovery, String(process.pid)); }
+    catch { throw busy(); }
+    try {
+      const owner = Number(readPrivate(name, 32));
+      if (!Number.isSafeInteger(owner) || owner <= 0) throw busy();
+      let exited = false;
+      try { process.kill(owner, 0); } catch (check: any) { exited = check.code === 'ESRCH'; }
+      if (!exited) throw busy();
+      unlinkSync(dataPath(name));
+      try { create(); } catch { throw busy(); }
+    } finally { unlinkSync(dataPath(recovery)); }
+  }
+  return () => unlinkSync(dataPath(name));
+}

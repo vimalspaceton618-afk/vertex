@@ -60,7 +60,8 @@ export function writeCase(workspace: string, text: string, action: 'create' | 'm
   const key = action === 'update' ? readKey(workspace) : randomBytes(32);
   if (!key) throw new Error('Missing Horizon key. Previous checkpoint preserved.');
   try {
-    if (action === 'update' && keyId !== sha256(key.toString('hex')))
+    const fingerprint = sha256(key.toString('hex'));
+    if (action === 'update' && keyId !== fingerprint)
       throw new Error('Horizon key changed. Previous checkpoint preserved.');
     const encrypted = seal(workspace, text, key);
     if (action !== 'update') publish(keyName, key.toString('hex'));
@@ -69,6 +70,7 @@ export function writeCase(workspace: string, text: string, action: 'create' | 'm
       if (action !== 'update') unlinkSync(dataPath(keyName));
       throw error;
     }
+    return fingerprint;
   } finally { key.fill(0); }
 }
 

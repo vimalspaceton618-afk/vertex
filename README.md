@@ -189,6 +189,8 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 | Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
 | Check exported sign-ins | `/defend <file.jsonl>` runs a verified local rule pack. Use `/defend` to check installation status. |
 | Monitor new sign-ins | `/defend --watch <file.jsonl>` follows a local export in the foreground. Press Esc to stop. |
+| Resume a monitor | `/defend --watch --persist <file.jsonl>` saves encrypted progress. Repeat the command after restarting. |
+| Investigate a sign-in report | `/horizon investigate <file.jsonl>` runs an analyst, an independent reviewer and a response planner with the configured model. |
 | Resume an incident review | `/horizon status` shows the case for this workspace. See [Sentinel and Horizon](#sentinel-and-horizon). |
 | Review incident notes | `/triage <redacted evidence>` sends the supplied text to the configured model with agent tools disabled and no previous conversation or workspace memory. |
 | Work with local skills | `/skills` lists skills. `/skills show <name>` displays the Markdown. |
@@ -260,15 +262,25 @@ For **continuous monitoring**, use the following command. Sentinel reads the cur
 npm start -- defend --watch examples/defense/auth.jsonl
 ```
 
-Sentinel correlates failures across accounts and sources, flags subsequent successes and suppresses repeated records with stable IDs. The [monitoring guide](docs/sentinel-horizon.md#monitor-a-growing-log) covers rotation, coverage gaps, machine-readable output and synthetic benchmark results.
+For **restart recovery**, add `--persist`. On first use, approve local checkpoint storage. Repeating the same command restores the position, recent record IDs, counters and five-minute correlation window. Check the saved position after stopping with Ctrl+C.
+
+```sh
+npm start -- defend --watch --persist examples/defense/auth.jsonl
+npm start -- defend --watch-status examples/defense/auth.jsonl
+```
+
+Sentinel correlates failures across accounts and sources, flags subsequent successes and suppresses duplicate IDs. With a reviewed historical export, `/defend --baseline history.jsonl events.jsonl` labels recurring patterns and puts new reviews first. Every urgent finding keeps its priority. The [monitoring guide](docs/sentinel-horizon.md#monitor-a-growing-log) covers rotation, possible replay after a crash and machine-readable output.
 
 **Horizon** is a separate, tool-free case workspace. Enter these commands inside Vertex to analyze the derived findings with your configured model. Check the destination and request limit before approving.
 
 ```text
 /horizon start Review the timeline and identify missing evidence.
-/horizon review examples/defense/auth.jsonl
+/horizon budget 3
+/horizon investigate examples/defense/auth.jsonl
 /horizon status
 ```
+
+The example sets the remaining allowance to three model requests. The analyst and reviewer each receive a separate copy of the derived findings. The response planner receives their assessments and recommends human verification and recovery steps. No account or device changes run automatically. For a single analysis, use `/horizon review examples/defense/auth.jsonl`. The [request budget](docs/sentinel-horizon.md#investigations-and-request-budgets) counts attempts, including retries. Provider costs vary.
 
 Horizon encrypts each completed segment, narrows the context on overflow and pauses on quota errors. Use `/horizon resume` for an interrupted question or report. If status reports a legacy plaintext case, run `/horizon encrypt` once before continuing. Back up the matching local key separately. Losing the key makes the case unreadable. See the [permissions, storage limits and recovery guide](docs/sentinel-horizon.md#checkpoint-storage-and-migration).
 

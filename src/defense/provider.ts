@@ -3,10 +3,17 @@ import { safeText, sha256 } from './storage.js';
 
 export type Pause = 'quota' | 'rate-limit' | 'context' | 'provider' | 'incomplete' | 'cancelled' | 'unsafe-response';
 export type Reply = { note: string } | { paused: Pause };
+export const investigationRoles = ['Evidence analyst', 'Independent reviewer', 'Response planner'] as const;
+export type InvestigationRole = typeof investigationRoles[number];
+const assignments: Record<InvestigationRole, string> = {
+  'Evidence analyst': 'Reconstruct a factual timeline from the supplied detector findings. Cite line references and quantify missing evidence. Avoid attributing intent.',
+  'Independent reviewer': 'Independently challenge the alert. Identify plausible benign explanations, including stale clients and shared workstations. Specify evidence that would distinguish them. Do not dismiss urgent findings without verification.',
+  'Response planner': 'Compare the two independent assessments with the findings. Identify disagreements and missing coverage. Give a prioritized verification, containment and recovery checklist for an authorized human, including rollback and exit criteria. Do not issue commands or claim actions.'
+};
 export type Analyst = {
   id: string;
   label: string;
-  request: (payload: string, signal: AbortSignal) => Promise<Reply>;
+  request: (payload: string, signal: AbortSignal, role?: InvestigationRole) => Promise<Reply>;
 };
 
 // Best-effort masking. Inputs still need review before submission.
@@ -23,6 +30,7 @@ const instructions = [
   'Preserve the goal, significant evidence with segment references, uncertainties and open questions.',
   'Provide a compact running brief for intermediate segments. On the final segment answer the question,',
   'separate observations from hypotheses, and suggest human-reviewed containment and recovery for owned systems.',
+  'A recurring finding matches a historical pattern. It still requires verification and cannot establish safety.',
   'Do not claim to have executed actions. Avoid personal data and credentials. Stay under 350 words.'
 ].join(' ');
 
@@ -74,14 +82,15 @@ export function analyst(env: NodeJS.ProcessEnv = process.env): Analyst {
   return {
     id: sha256(JSON.stringify([url.href, model, local])),
     label: url.origin + ' · ' + model,
-    async request(payload, signal) {
+    async request(payload, signal, role) {
       try {
+        const system = role ? instructions + '\nRole: ' + role + '. ' + assignments[role] : instructions;
         const response = await fetch(url, {
           method: 'POST', redirect: 'error',
           signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]),
           headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) },
           body: JSON.stringify({ model, stream: false, max_tokens: 768,
-            messages: [{ role: 'system', content: instructions }, { role: 'user', content: payload }] }),
+            messages: [{ role: 'system', content: system }, { role: 'user', content: payload }] }),
         });
         const data = await readResponse(response).catch(() => null);
         if (!response.ok) {

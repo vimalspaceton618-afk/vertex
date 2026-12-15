@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startDetector } from '../dist/defense/sentinel.js';
-import { LogCursor } from '../dist/defense/watch.js';
+import { LogCursor, watchLog, manageWatch } from '../dist/defense/watch.js';
 
 const rows = Number(process.argv[2] ?? 250000);
 assert(Number.isInteger(rows) && rows >= 1000 && rows <= 1000000, 'Choose 1,000–1,000,000 rows.');
@@ -60,6 +60,7 @@ async function throughput() {
       outcome: seq%3 ? 'failure' : 'success' }) + '\n';
     if (i % 1000 === 999 || i === rows-1) { appendFileSync(file,buffer); buffer=''; }
   }
+  if (process.argv.includes('--persist')) return persistentReplay(file);
   const cursor = new LogCursor(file,await detector());
   let processed = 0, duplicates = 0, batches = 0;
   const started = performance.now();
@@ -79,6 +80,44 @@ async function throughput() {
   assert(!cursor.poll().report, 'An idle poll must not repeat events');
   return { rows, bytes:statSync(file).size, processed, duplicates, batches, elapsedMs: +elapsed.toFixed(1),
     rowsPerSecond:Math.round(1000*rows/elapsed) };
+}
+
+async function persistentReplay(file) {
+  const bytes = statSync(file).size;
+  const cancel = new AbortController();
+  let batches = 0;
+  const started = performance.now();
+  const result = JSON.parse(await watchLog(file, async()=>true, AbortSignal.any([cancel.signal, AbortSignal.timeout(300000)]), line=>{
+    const msg = JSON.parse(line);
+    if (msg.event !== 'batch') return;
+    batches++;
+    assert.equal(msg.totals.late + msg.totals.skipped, 0);
+    if (msg.totals.processed + msg.totals.duplicate === rows) cancel.abort();
+  }, true, true));
+  const elapsed = performance.now() - started;
+  const { processed, duplicate:duplicates } = result.totals;
+  assert.equal(duplicates, Math.floor(rows / 20));
+  assert.equal(processed + duplicates, rows);
+  const saved = JSON.parse(await manageWatch(file, false, assert.fail, new AbortController().signal, true));
+  assert.equal(saved.offset, bytes);
+  assert.deepEqual(saved.totals, result.totals);
+
+  // Append the last accepted ID again and one new event.
+  const previous = rows % 20 === 0 ? rows - 2 : rows - 1;
+  appendFileSync(file, row(previous) + '\n' + row(rows) + '\n');
+  const resume = new AbortController();
+  const events = [];
+  await watchLog(file, assert.fail, AbortSignal.any([resume.signal, AbortSignal.timeout(30000)]), line=>{
+    const event = JSON.parse(line);
+    events.push(event.event);
+    if (event.event !== 'batch') return;
+    assert.deepEqual([event.processed, event.duplicate, event.late], [1,1,0]);
+    assert.equal(event.totals.processed, processed + 1);
+    resume.abort();
+  }, true, true);
+  assert.deepEqual(events, ['restored','watching','batch']);
+  return { rows, bytes, processed, duplicates, batches, encryptedRestartVerified:true,
+    elapsedMs:+elapsed.toFixed(1), rowsPerSecond:Math.round(1000*rows/elapsed) };
 }
 
 try {

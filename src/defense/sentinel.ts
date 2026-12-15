@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { publish, readInput, readPrivate, sha256, type Consent } from './storage.js';
 
 // This installer accepts exactly one reviewed, data-only ruleset. No package
@@ -15,18 +16,21 @@ function verifiedRules() {
   return JSON.parse(data) as Rules;
 }
 
-export async function defend(file: string, consent: Consent, signal: AbortSignal) {
+export async function defend(file: string, consent: Consent, signal: AbortSignal, baseline?: string) {
   signal.throwIfAborted();
+  if (baseline !== undefined && (!file || !baseline)) throw new Error('Supply a baseline and a current log.');
   if (!file) return { tool: 'sentinel-auth v1', installed: Boolean(verifiedRules()), sha256: digest,
-    usage: 'defend [--watch] <workspace.jsonl> · local sign-in analysis' };
+    usage: 'defend [--watch [--persist]] <workspace.jsonl> · local sign-in analysis' };
   const input = readInput(file, /\.jsonl$/i, 8 * 1024 * 1024);
+  const previous = baseline === undefined ? undefined : readInput(baseline, /\.jsonl$/i, 8 * 1024 * 1024);
   const correlator = await startDetector(consent, signal, false);
+  if (previous !== undefined) correlator.compareWith(records(previous));
   const report = correlator.ingest(records(input));
   if (!report.processed) throw new Error('No valid sign-ins. Expected JSONL with timestamp, account, source and outcome or eventId.');
   return report;
 }
 
-export async function startDetector(consent: Consent, signal: AbortSignal, watch: boolean) {
+export async function startDetector(consent: Consent, signal: AbortSignal, watch: boolean, persistent = false) {
   signal.throwIfAborted();
   let rules = verifiedRules();
   if (!rules) {
@@ -41,12 +45,13 @@ export async function startDetector(consent: Consent, signal: AbortSignal, watch
     if (!rules) throw new Error('Sentinel installation could not be verified.');
   }
   signal.throwIfAborted();
-  return new Correlator(rules);
+  return new Correlator(rules, persistent);
 }
 
 type Event = { time: number; account: string; source: string; success: boolean; line: number; generation: number; recordId?: string };
 type Finding = { kind: 'repeated-failures' | 'multiple-accounts' | 'success-after-failures' | 'multiple-sources' | 'success-after-multiple-sources';
-  priority: 'review' | 'urgent'; line: number; firstLine: number; count: number; firstGeneration: number; generation: number };
+  priority: 'review' | 'urgent'; line: number; firstLine: number; count: number; firstGeneration: number;
+  generation: number; recurring?: true };
 
 function parse(line: string, n: number, rules: Rules, generation: number): Event | undefined {
   if (line.length > 16384) return;
@@ -99,9 +104,17 @@ class Groups {
 }
 
 const maxActive = 100000;
+const dayMs = 86400000;
+type History = Map<string, { first: number; last: number }>;
 const pairKey = (e: Event) => JSON.stringify([e.account, e.source]);
+type SavedFailure = [time: number, account: string, source: string, line: number, generation: number, membership: number];
+type SavedDetector = {
+  rules: string; salt: string; latest: number | null; ids: string[]; failures: SavedFailure[];
+};
 
 export class Correlator {
+  private learning?: History;
+  private baseline?: { patterns: History; through: number };
   private readonly pairs = new Map<string, Set<Event>>();
   private readonly sources = new Groups('source');
   private readonly accounts = new Groups('account');
@@ -112,7 +125,72 @@ export class Correlator {
   private start = 0;
   private latest = -Infinity;
 
-  constructor(private readonly rules: Rules) {}
+  private salt?: string;
+  constructor(private readonly rules: Rules, persistent = false) {
+    if (persistent) this.salt = randomBytes(16).toString('hex');
+  }
+
+  // Explicit, one-shot history only. Never learn from the unreviewed live stream.
+  compareWith(lines: Iterable<string>) {
+    if (this.salt || this.latest !== -Infinity) throw new Error('Use a baseline before a one-time analysis.');
+    const prior = new Correlator(this.rules);
+    const patterns: History = new Map();
+    prior.learning = patterns;
+    const report = prior.ingest(lines);
+    if (!report.processed || report.skipped || report.urgent)
+      throw new Error('Use a reviewed baseline with valid records and no urgent signals.');
+    this.baseline = { patterns, through: prior.latest };
+  }
+
+  // Persist equality tokens only. JSON encoding keeps lone surrogate values distinct.
+  private token(value: string) {
+    return createHash('sha256').update(this.salt!).update(JSON.stringify(value)).digest('base64url').slice(0, 22);
+  }
+
+  snapshot(): SavedDetector {
+    if (!this.salt) throw new Error('Persistence is disabled.');
+    const failures = this.failures.slice(this.start).map((e): SavedFailure => {
+      // A successful sign-in resets a pair and an account independently.
+      // Replaying just the failures would resurrect previously cleared signals.
+      const pair = this.pairs.get(pairKey(e))?.has(e);
+      const account = this.accounts.get(e)?.events.has(e);
+      return [e.time, e.account, e.source, e.line, e.generation, (pair ? 1 : 0) | (account ? 2 : 0)];
+    });
+    return { rules: digest, salt: this.salt, latest: Number.isFinite(this.latest) ? this.latest : null,
+      ids: [...this.seen], failures };
+  }
+
+  restore(state: SavedDetector) {
+    const invalid = () => new Error('Invalid or incompatible Sentinel correlation checkpoint.');
+    const token = (s: string) => typeof s === 'string' && /^[\w-]{22}$/.test(s);
+    if (!this.salt || this.latest !== -Infinity || state?.rules !== digest || !/^[a-f0-9]{32}$/.test(state.salt)
+        || !Array.isArray(state.ids) || state.ids.length > maxActive || !Array.isArray(state.failures)
+        || state.failures.length > maxActive || (state.latest !== null && !Number.isSafeInteger(state.latest))) throw invalid();
+    this.salt = state.salt;
+    this.latest = state.latest ?? -Infinity;
+    for (const id of state.ids) {
+      if (!token(id) || this.seen.has(id)) throw invalid();
+      this.seen.add(id);
+      this.recentIds.push(id);
+    }
+    this.nextId = this.seen.size % maxActive;
+    let previous = this.latest - this.rules.windowSeconds * 1000;
+    for (const row of state.failures) {
+      if (!Array.isArray(row) || row.length !== 6) throw invalid();
+      const [time, account, source, line, generation, membership] = row;
+      if (![time, line, generation, membership].every(Number.isSafeInteger) || time < previous || time > this.latest
+          || !token(account) || !token(source) || line < 1 || generation < 1 || membership < 0 || membership > 3) throw invalid();
+      previous = time;
+      const e = { time, account, source, line, generation, success: false };
+      this.failures.push(e);
+      this.sources.add(e, this.rules.accountThreshold);
+      if (membership & 2) this.accounts.add(e, this.rules.accountThreshold);
+      if (membership & 1) {
+        const key = pairKey(e);
+        this.pairs.set(key, (this.pairs.get(key) ?? new Set<Event>()).add(e));
+      }
+    }
+  }
 
   private expire(cutoff: number) {
     while (this.start < this.failures.length && this.failures[this.start].time < cutoff) {
@@ -138,12 +216,20 @@ export class Correlator {
       const n = line++;
       if (!text.trim()) continue;
       const event = parse(text, n, rules, generation);
-      if (event) events.push(event);
-      else skipped++;
+      if (event) {
+        if (this.salt) {
+          event.account = this.token(event.account);
+          event.source = this.token(event.source);
+          if (event.recordId) event.recordId = this.token(event.recordId);
+        }
+        events.push(event);
+      } else skipped++;
     }
     events.sort((a,b) => a.time - b.time || a.line - b.line);
     const findings: Finding[] = [];
-    let urgent = 0;
+    let urgent = 0, recurring = 0;
+    if (this.baseline && events.length && events[0].time <= this.baseline.through)
+      throw new Error('The baseline must end before the current log begins.');
     for (const event of events) {
       const { line, time, recordId } = event;
       if (recordId && this.seen.has(recordId)) { duplicate++; continue; }
@@ -162,8 +248,22 @@ export class Correlator {
       const pair = this.pairs.get(key);
       const add = (kind: Finding['kind'], first: Event, count: number) => {
         if (event.success) urgent++;
-        findings.push({ kind, priority: event.success ? 'urgent' : 'review', firstLine: first.line, line,
-          firstGeneration: first.generation, generation, count });
+        const finding: Finding = { kind, priority: event.success ? 'urgent' : 'review', firstLine: first.line, line,
+          firstGeneration: first.generation, generation, count };
+        if (!event.success && (this.learning || this.baseline)) {
+          const identity = kind === 'multiple-accounts' ? event.source : kind === 'multiple-sources' ? event.account : key;
+          const pattern = JSON.stringify([kind, identity]);
+          if (this.learning) {
+            const first = this.learning.get(pattern)?.first ?? time;
+            this.learning.set(pattern, { first, last: time });
+          }
+          const prior = this.baseline?.patterns.get(pattern);
+          if (prior && prior.last - prior.first >= dayMs && time - prior.last <= 30 * dayMs) {
+            finding.recurring = true;
+            recurring++;
+          }
+        }
+        findings.push(finding);
       };
       if (event.success) {
         const account = this.accounts.get(event);
@@ -188,8 +288,10 @@ export class Correlator {
       const firstSource = this.accounts.add(event, rules.accountThreshold);
       if (firstSource) add('multiple-sources', firstSource, rules.accountThreshold);
     }
-    findings.sort((a,b) => Number(b.priority === 'urgent') - Number(a.priority === 'urgent'));
+    findings.sort((a,b) => Number(b.priority === 'urgent') - Number(a.priority === 'urgent') ||
+      Number(!!a.recurring) - Number(!!b.recurring));
     return { tool: 'sentinel-auth v1', sha256: digest, processed, skipped, duplicate, late,
+      ...(this.baseline ? { recurringReview: recurring } : {}),
       windowSeconds: rules.windowSeconds, totalFindings: findings.length, urgent,
       findings: findings.slice(0, 50), omitted: Math.max(0, findings.length - 50),
       assessment: findings.length ? 'Review these signals. Sign-in patterns alone cannot prove compromise.'
@@ -208,7 +310,7 @@ function evidenceReference(f: Finding) {
   const units = f.kind === 'multiple-accounts' ? ' accounts' : f.kind.endsWith('sources') ? ' sources' : ' failures';
   const ref = f.generation === 1 ? 'lines ' + f.firstLine + ' and ' + f.line
     : 'file ' + f.firstGeneration + ' line ' + f.firstLine + ' and file ' + f.generation + ' line ' + f.line;
-  return f.priority + ' · ' + f.kind + ' · ' + f.count + units + ' · evidence ' + ref;
+  return f.priority + (f.recurring ? ' · recurring' : '') + ' · ' + f.kind + ' · ' + f.count + units + ' · evidence ' + ref;
 }
 
 export function formatDefense(report: Awaited<ReturnType<typeof defend>>) {
@@ -216,6 +318,7 @@ export function formatDefense(report: Awaited<ReturnType<typeof defend>>) {
   return [report.tool + ' · ' + report.processed + ' accepted · ' + report.skipped + ' skipped · ' +
       report.duplicate + ' duplicate · ' + report.late + ' late',
     report.totalFindings + ' signals · ' + report.urgent + ' urgent · ' + report.omitted + ' omitted',
+    ...(report.recurringReview === undefined ? [] : [report.recurringReview + ' recurring review signals · verify before dismissing']),
     ...report.findings.map(evidenceReference),
     report.assessment, report.next, 'No containment actions executed.'].join('\n');
 }

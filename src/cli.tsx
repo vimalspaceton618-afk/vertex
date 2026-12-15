@@ -117,10 +117,14 @@ program.command('init')
 
 for (const [name, description] of [
   ['defend', 'Check sign-in JSONL locally with verified Sentinel rules. Omit the file for status.'],
-  ['horizon', 'Tool-free case analysis. Use start, ask, review, file, resume, status, show, encrypt or forget.']
+  ['horizon', 'Tool-free case analysis. Use start, ask, review, investigate, file, resume, status, budget, show, encrypt or forget.']
 ] as const) {
-  const command = program.command(name);
-  if (name === 'defend') command.option('--watch', 'Follow a local JSONL file until interrupted');
+  const command = program.command(name)
+    .option('--baseline <file>', 'Compare a one-time sign-in review with a reviewed historical JSONL file');
+  if (name === 'defend') command.option('--watch', 'Follow a local JSONL file until interrupted')
+    .option('--persist', 'Save and resume encrypted progress with --watch')
+    .option('--watch-status', 'Show saved progress for this JSONL file')
+    .option('--forget-watch', 'Ask to delete saved progress for this JSONL file');
   command.description(description)
     .argument('[args...]', name === 'defend' ? 'Workspace-relative JSONL file' : 'Action and optional text or path')
     .action(async (args: string[]) => {
@@ -132,8 +136,10 @@ for (const [name, description] of [
         return;
       }
       const { runDefenseCli } = await import('./defense/commands.js');
-      const input = (command.opts().watch ? '--watch ' : '') + args.join(' ');
-      await runDefenseCli(name, input, Boolean(flags.json), approvalTerminal, () => ConfigManager.init());
+      const opts = command.opts();
+      const input = [opts.watch && '--watch', opts.persist && '--persist', opts.watchStatus && '--watch-status',
+        opts.forgetWatch && '--forget-watch', ...args].filter(Boolean).join(' ');
+      await runDefenseCli(name, input, Boolean(flags.json), approvalTerminal, () => ConfigManager.init(), opts.baseline);
     });
 }
 

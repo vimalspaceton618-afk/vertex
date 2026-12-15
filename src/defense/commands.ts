@@ -1,4 +1,4 @@
-import { watchLog } from './watch.js';
+import { manageWatch, watchLog } from './watch.js';
 import { horizon } from './horizon.js';
 import { analyst } from './provider.js';
 import { defend, formatDefense } from './sentinel.js';
@@ -6,39 +6,63 @@ import { safeText, type Consent } from './storage.js';
 
 type Request = {
   signal: AbortSignal; consent: Consent; progress?: (text: string) => void | Promise<void>; json?: boolean;
-  configure?: () => void; onPause?: (reason: string) => void;
+  configure?: () => void; onPause?: (reason: string) => void; baseline?: string;
 };
 
 export async function defenseCommand(name: string, args: string, request: Request) {
   const { signal, consent, progress, json } = request;
   const path = (arg: string) => arg.replace(/^"([^"]+)"$/, '$1');
+  let baseline = request.baseline;
+  const extractBaseline = (arg: string) => {
+    if (!/^--baseline(?:\s|$)/.test(arg)) return arg;
+    const match = arg.match(/^--baseline\s+("[^"]+"|[^"\s]+)\s+(.+)$/);
+    if (!match || baseline !== undefined) throw new Error('Supply --baseline <history.jsonl> <current.jsonl>.');
+    baseline = path(match[1]);
+    return match[2];
+  };
   if (name === 'defend') {
-    const watch = args.match(/^--watch(?:\s+([\s\S]+))?$/);
-    if (watch) {
-      if (!progress) throw new Error('Watch requires an output stream.');
-      return watchLog(path(watch[1] ?? ''), consent, signal, progress, json);
+    args = extractBaseline(args);
+    const flags = new Set<string>();
+    while (args.startsWith('--')) {
+      const flag = args.split(/\s+/, 1)[0];
+      if (!['--watch', '--persist', '--watch-status', '--forget-watch'].includes(flag) || flags.has(flag))
+        throw new Error('Unknown or repeated Sentinel option.');
+      flags.add(flag);
+      args = args.slice(flag.length).trim();
     }
-    const report = await defend(path(args), consent, signal);
+    if (flags.size && baseline !== undefined) throw new Error('Baselines are for one-time analyses only.');
+    if (flags.size === 1 && (flags.has('--watch-status') || flags.has('--forget-watch')))
+      return manageWatch(path(args), flags.has('--forget-watch'), consent, signal, json);
+    if (flags.has('--watch') && !flags.has('--watch-status') && !flags.has('--forget-watch')) {
+      if (!progress) throw new Error('Watch requires an output stream.');
+      return watchLog(path(args), consent, signal, progress, json, flags.has('--persist'));
+    }
+    if (flags.size) throw new Error('Use --watch [--persist], --watch-status or --forget-watch with one log.');
+    const report = await defend(path(args), consent, signal, baseline);
     return json ? JSON.stringify(report) : formatDefense(report);
   }
   if (name !== 'horizon') throw new Error('Unknown defense command.');
   const [, verb, value] = args.match(/^(\S+)(?:\s+([\s\S]*))?$/) ?? [];
   const command = verb?.toLowerCase() || 'status';
-  if (['ask','resume','review','file'].includes(command)) request.configure?.();
+  const input = ['review','investigate'].includes(command) ? extractBaseline(value ?? '') : value ?? '';
+  if (baseline !== undefined && !['review','investigate'].includes(command))
+    throw new Error('Use --baseline with horizon review or investigate.');
+  if (['ask','resume','review','investigate','file'].includes(command)) request.configure?.();
   const setting = (name: string) => process.env[name] === undefined ? undefined : Number(process.env[name]);
-  const result = await horizon(command, pathArgument(command) ? path(value ?? '') : value ?? '', {
-    consent, signal, progress, onPause: request.onPause, getAnalyst: () => analyst(),
+  const result = await horizon(command, pathArgument(command) ? path(input) : input, {
+    consent, signal, progress, baseline, onPause: request.onPause, getAnalyst: () => analyst(),
     calls: setting('VERTEX_HORIZON_MAX_CALLS'),
+    caseCalls: setting('VERTEX_HORIZON_CASE_CALLS'),
     window: setting('VERTEX_HORIZON_WINDOW_CHARS')
   });
   return json ? JSON.stringify({ result }) : result;
 }
 
 function pathArgument(command: string) {
-  return ['review', 'resume', 'file'].includes(command);
+  return ['review', 'investigate', 'resume', 'file'].includes(command);
 }
 
-export async function runDefenseCli(name: string, args: string, json: boolean, terminal: boolean, configure: () => void) {
+export async function runDefenseCli(name: string, args: string, json: boolean, terminal: boolean, configure: () => void, baseline?: string) {
   const controller = new AbortController();
   const interrupt = () => controller.abort();
   process.once('SIGINT', interrupt);
@@ -60,7 +84,7 @@ export async function runDefenseCli(name: string, args: string, json: boolean, t
   try {
     let paused: string | undefined;
     const output = await defenseCommand(name, args.trim(), {
-      signal: controller.signal, consent, json, configure, onPause: reason => { paused = reason; },
+      signal: controller.signal, consent, json, configure, baseline, onPause: reason => { paused = reason; },
       progress: text => {
         if (name !== 'defend') {
           process.stderr.write(text + '\n');

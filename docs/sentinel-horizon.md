@@ -26,7 +26,7 @@ Supply a workspace-relative UTF-8 `.jsonl` file with one JSON object per line. C
 - Use an ISO timestamp with seconds, an explicit time zone and at most three fractional digits. Use consistent account and source identifiers. Each string must be nonempty and at most 256 characters.
 - Supply numeric `eventId` 4624 or 4625, or `outcome` equal to `success` or `failure`. Inconsistent fields are skipped. Check the skipped count before drawing conclusions.
 - Optional `recordId` must be a nonempty string of up to 256 characters, unique across the stream. Prefix device-local IDs with a stable device identifier. Sentinel remembers the last 100,000 accepted IDs and counts repeats as `duplicate`, including across file rotations. It counts every valid record without an ID.
-- The analyzer sorts by time within a read, breaking ties by original line number. The one-time commands `defend` and `horizon review` read the whole file, up to 8 MiB and 100,000 lines. Each record can contain up to 16,384 characters. Use an ordinary workspace file without symbolic or hard links. Hidden paths are excluded.
+- The analyzer sorts by time within a read, breaking ties by original line number. The one-time commands `defend`, `horizon review` and `horizon investigate` read the whole file, up to 8 MiB and 100,000 lines. Each record can contain up to 16,384 characters. Use an ordinary workspace file without symbolic or hard links. Hidden paths are excluded.
 
 | Signal | Rule in the inclusive five-minute window |
 | --- | --- |
@@ -37,6 +37,19 @@ Supply a workspace-relative UTF-8 `.jsonl` file with one JSON object per line. C
 | Success after multiple sources | A success follows failures for the account from five or more sources. Prioritize review. If both success rules match, Sentinel reports the same-source finding once. |
 
 These thresholds are starting values for this rule pack. They need validation against local traffic. Each report shows at most 50 findings with urgent signals first, the omitted count and source line references. It excludes the raw records, accounts, sources and record IDs. No finding establishes compromise or certifies that a system is clean.
+
+### Compare with reviewed history
+
+For a one-time analysis, choose an earlier export from the same identity domain that a human has reviewed. Both files use the format above. Example commands in Vertex follow.
+
+```text
+/defend --baseline "reviewed history.jsonl" events.jsonl
+/horizon investigate --baseline "reviewed history.jsonl" events.jsonl
+```
+
+The entire baseline must predate the current log. Sentinel rejects a baseline with malformed records, no valid records or urgent signals. A review pattern counts as recurring if it appeared at least twice, at least 24 hours apart, and the last match was within 30 days of the current signal. Repeated failures match on account and source. Multiple-account findings match on source and multiple-source findings match on account.
+
+The report orders urgent findings first, then new reviews, then recurring reviews. `recurringReview` counts all matches, including any beyond the display limit. A familiar pattern can still be malicious. The comparison changes review order only. It leaves alert counts and urgency intact. History stays in memory for this analysis and never trains the live monitor.
 
 ### Monitor a growing log
 
@@ -50,10 +63,24 @@ The sample prints an initial report and then waits. Point the command at a growi
 
 **Coverage limits**
 
-- Each start reads from byte zero. Sentinel processes up to 96 KiB per read and checks for more data roughly once a second when idle. Terminate each record with a newline. A partial record waits for completion. Invalid UTF-8, malformed records and lines over 65,536 bytes count as skipped. Empty lines are ignored.
+- By default each start reads from byte zero. Sentinel processes up to 96 KiB per read and checks for more data roughly once a second when idle. Terminate each record with a newline. A partial record waits for completion. Invalid UTF-8, malformed records and lines over 65,536 bytes count as skipped. Empty lines are ignored.
 - Feed records in time order. A record older than the last accepted timestamp of a preceding batch counts as `late` and stays out of correlation. The detector stops with an error above 100,000 failures in a five-minute window. Investigate gaps and preserve the original log.
 - Sentinel follows the same path after replacement and waits if it temporarily disappears. A change of file identity, shrinking file or change to the last 256 bytes already read begins a new generation. The correlation window continues across generations. An unfinished line is discarded on rotation with a notice. For cross-file evidence, match `firstGeneration` and `firstLine` to the earlier file and `generation` and `line` to the later one.
-- Fast rotations can lose unread events. Rewriting a file with an identical checked tail can go unnoticed. Restarting forgets the offset, remembered IDs and window. Keep an independent log archive and reconcile gaps against it. Monitoring never forwards batches to Horizon or changes user accounts.
+- Fast rotations can lose unread events. Rewriting a file with an identical checked tail can go unnoticed. Keep an independent log archive and reconcile gaps against it. Monitoring never forwards batches to Horizon or changes user accounts.
+
+### Resume monitoring after a restart
+
+Run `npm start -- defend --watch --persist examples/defense/auth.jsonl` from the checkout. In Vertex, use `/defend --watch --persist examples/defense/auth.jsonl`. On first use, approve encrypted storage and, if needed, installation of the local rules. Stop the monitor and rerun the same command in the same directory. An unchanged file produces a restored summary and waits. The process runs in the foreground until stopped. It does not install a service or launch itself at boot.
+
+| Command in Vertex | Effect |
+| --- | --- |
+| `/defend --watch --persist events.jsonl` | Create or reopen the encrypted watch for that log. Only one writer can own it at a time. |
+| `/defend --watch-status events.jsonl` | Read saved counters, file generation and byte offset. No model call. |
+| `/defend --forget-watch events.jsonl` | After confirmation, remove the saved watch and its key. Keep the original log, Horizon case and installed rules. |
+
+Each file has a separate checkpoint and key named with a `watch-` prefix in the [private storage directories](#checkpoint-storage-and-migration). The encrypted state holds position, tail hash, counters, recent salted ID hashes and the active correlation window, including success resets. Sentinel reads unfinished lines from the original file on restart. Treat the checkpoint as sensitive because event times and recurring identities can still reveal patterns.
+
+Sentinel saves after output writes complete, whenever caught up, on a detected rotation, on a clean stop and every 64 reads during a backlog. A crash can replay output since the last save. When consuming JSON, use the `restored` event and cumulative `totals` to resume tracking progress. Keep the source log available. The file must exist when starting. An unreadable key or failed integrity check stops recovery. An ordinary `--watch` ignores any saved watch and starts from the beginning without changing it.
 
 ### Reproduce the synthetic evaluation
 
@@ -67,6 +94,8 @@ Run `npm run build` and then `node scripts/bench-defense.mjs 250000`. The script
 | Labeled incidents missed | 1 |
 
 The ten hand-labeled examples deliberately include ambiguous cases. Stale client credentials and ordinary use of a shared workstation raised false alarms. An incident with only a successful sign-in went undetected. These examples illustrate the limits of sign-in evidence. Validate on representative, independently labeled data before relying on these rules for operational decisions.
+
+To measure the extra work for encrypted recovery, run `node scripts/bench-defense.mjs 250000 --persist`. It checks the saved offset and counters, appends a repeated ID and a new event, restores the watch and asserts that only the new event is accepted. The timer includes parsing, correlation, JSON output serialization and checkpoint writes. It excludes fixture generation, the restart check and terminal rendering.
 
 ### Installation boundary
 
@@ -90,6 +119,8 @@ Use a trusted directory. Inside the Vertex terminal, try the following commands 
 | --- | --- |
 | `start <goal>` | Create one local case for the current working directory. No model request. |
 | `review <log.jsonl>` | Run Sentinel locally and submit the derived report after a separate approval. Raw sign-in records stay local. |
+| `investigate <log.jsonl>` | Run an evidence analysis, an independent review and a response plan using derived findings. |
+| `budget <number>` | Set the remaining request allowance for this case after confirmation. Zero pauses new requests. |
 | `ask <text>` | Send a submitted question or observation. Use redacted data only. |
 | `file <path>` | Submit the **contents** of a reviewed `.txt`, `.md` or `.jsonl` document in segments. Choose `review` to share only derived signals. |
 | `status` | Inspect state, completed segment count and pending position. |
@@ -97,6 +128,14 @@ Use a trusted directory. Inside the Vertex terminal, try the following commands 
 | `show [number]` | Read a saved response by segment number. Defaults to the last completed segment. |
 | `encrypt` | Ask for confirmation before migrating an existing plaintext checkpoint in place. No provider call. |
 | `forget` | Ask for confirmation before deleting the local checkpoint and its key. Leaves source files, backups and the installed rules in place. |
+
+### Investigations and request budgets
+
+Start a case, then use `/horizon investigate examples/defense/auth.jsonl`. For a comparison, add `--baseline history.jsonl` before the current file. The three roles run sequentially on the same configured provider and model. Their contexts are separate. The first two receive the goal and findings without prior case notes or one another's responses. The response planner also receives excerpts from both assessments. It identifies disagreements and proposes verification, containment, rollback and recovery steps for an authorized human. No account, host or network control runs from the model's output.
+
+Horizon saves each completed role. A paused investigation resumes with `/horizon resume` using the saved report, even if the underlying log changes. A fresh investigation reads the current evidence. If the report exceeds the context budget, each role sees a subset ordered by priority with an omitted count. Review the original log before making an operational decision.
+
+The case begins with 256 requests by default. Older cases without a counter start with the same allowance on upgrade. Use `/horizon budget 3` to set exactly three **remaining** attempts. Setting an allowance requires approval and never starts work. Each attempt is reserved on disk before dispatch. A crash, failed request, quota error or context retry can consume an attempt. Declining a batch consumes none. The lower of the batch and remaining case limits applies. These are request counts. For a hard currency limit, configure billing controls with your provider.
 
 ### Before approving a request
 
@@ -109,7 +148,7 @@ Configure an explicit model using [Vertex provider settings](../README.md#config
 
 ### Compaction and recovery
 
-The goal stays with each request. Horizon selects the latest brief and up to five relevant older notes using overlapping terms. The model sees the selected context and the next input segment. It cannot execute tools. Compaction is lossy. Use `show` to inspect earlier notes and check claims against the original records.
+The goal stays with each request. For ordinary questions, reviews and files, Horizon selects the latest brief and up to five relevant older notes using overlapping terms. The model sees the selected context and the next input segment. It cannot execute tools. Compaction is lossy. Use `show` to inspect earlier notes and check claims against the original records.
 
 When a provider reports an oversized context, Horizon shrinks the window and retries only unfinished input if the request can be reduced. Each successful segment advances the checkpoint. Quota exhaustion, rate limiting, incomplete output, a provider error, or a tool request pauses the case. Check the provider account or wait for the rate limit to clear before resuming. There is no background polling or automatic spending after a pause.
 
@@ -118,6 +157,7 @@ If the process stops, relaunch Vertex in the same directory, check `status` and 
 | Limit | Value |
 | --- | --- |
 | `VERTEX_HORIZON_MAX_CALLS` | 16 requests per approval by default, configurable from 1 to 2,048. Context retries count. |
+| `VERTEX_HORIZON_CASE_CALLS` | Set this in the shell before starting a new case. Default 256, range 0 to 8,192. Changing it later does not refill an existing case. |
 | `VERTEX_HORIZON_WINDOW_CHARS` | 16,000 by default for new cases, configurable from 1,024 to 65,536. This is a character budget for evidence and recall. Token counts vary by model. |
 | Case | Up to 2,048 segments and 16 MiB before encryption and Base64 encoding. Review notes before reaching capacity. |
 | Input | 1,200 characters for the goal, 64,000 for an inline request, 16 MiB for a file. |

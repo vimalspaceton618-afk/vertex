@@ -1,26 +1,28 @@
-import { unlinkSync } from 'node:fs';
-import { dataPath, publish, readInput, readPrivate, sha256, workspaceId, type Consent } from './storage.js';
-import { mask, type Analyst, type Pause } from './provider.js';
+import { acquire, readInput, sha256, workspaceId, type Consent } from './storage.js';
+import { investigationRoles, mask, type Analyst, type InvestigationRole, type Pause } from './provider.js';
 import { MAX_STATE, readCase, writeCase, forgetCase } from './checkpoint.js';
 import { defend } from './sentinel.js';
 
 const MAX_INPUT = 16 * 1024 * 1024;
 const MAX_STEPS = 2048;
 const MIN_WINDOW = 1024;
-type Step = { excerpt: string; note: string; offset: number; end: number };
-type Pending = { digest: string; offset: number; size: number; text?: string };
+const defaultBudget = 256;
+const maxBudget = 8192;
+type Step = { excerpt: string; note: string; offset: number; end: number; role?: InvestigationRole };
+type Pending = { digest: string; offset: number; size: number; text?: string; investigation?: boolean };
 type Session = {
   version: 1; workspace: string; goal: string; provider?: string;
   steps: Step[]; pending?: Pending; window: number;
-  status: 'ready' | 'running' | 'complete' | 'call-limit' | 'capacity' | Pause;
+  remaining?: number;
+  status: 'ready' | 'running' | 'complete' | 'call-limit' | 'budget' | 'capacity' | Pause;
 };
 type Options = {
   consent: Consent; signal: AbortSignal; getAnalyst: () => Analyst;
   progress?: (text: string) => void; onPause?: (reason: string) => void;
-  calls?: number; window?: number;
+  calls?: number; window?: number; caseCalls?: number; baseline?: string;
 };
 
-const usage = 'horizon start <goal> | review <auth.jsonl> | ask <text> | file <notes.txt> | resume [same file] | status | show [step] | encrypt | forget';
+const usage = 'horizon start <goal> | review <auth.jsonl> | investigate <auth.jsonl> | ask <text> | file <notes.txt> | resume [same file] | status | budget <remaining calls> | show [step] | encrypt | forget';
 const validNumber = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 
 function validate(raw: string, workspace: string) {
@@ -29,13 +31,18 @@ function validate(raw: string, workspace: string) {
     const p = s.pending;
     if (s.version !== 1 || s.workspace !== workspace || typeof s.goal !== 'string' ||
       !s.goal.trim() || s.goal.length > 1200 || !validNumber(s.window, 65536) || s.window < MIN_WINDOW ||
+      (s.remaining !== undefined && !validNumber(s.remaining, maxBudget)) ||
       !Array.isArray(s.steps) || s.steps.length > MAX_STEPS || !s.steps.every(row =>
+        (row.role === undefined || investigationRoles.includes(row.role)) &&
         typeof row.note === 'string' && row.note.length <= 6000 && typeof row.excerpt === 'string' &&
         row.excerpt.length <= 360 && validNumber(row.offset, MAX_INPUT) && validNumber(row.end, MAX_INPUT)) ||
-      !['ready','running','complete','call-limit','capacity','quota','rate-limit','context','provider',
+      !['ready','running','complete','call-limit','budget','capacity','quota','rate-limit','context','provider',
         'incomplete','cancelled','unsafe-response'].includes(s.status) ||
       (s.provider !== undefined && !/^[a-f0-9]{64}$/.test(s.provider)) ||
       ((p || s.steps.length) && !s.provider) ||
+      (p?.investigation !== undefined && (p.investigation !== true || p.size !== investigationRoles.length ||
+        typeof p.text !== 'string' || s.steps.length < p.offset ||
+        !investigationRoles.slice(0,p.offset).every((role,i) => s.steps[s.steps.length-p.offset+i].role === role))) ||
       (p && (!validNumber(p.size, MAX_INPUT) || !validNumber(p.offset, p.size) || p.offset >= p.size ||
         !/^[a-f0-9]{64}$/.test(p.digest) || (p.text !== undefined && typeof p.text !== 'string')))) throw Error();
     return s;
@@ -45,7 +52,8 @@ function validate(raw: string, workspace: string) {
 function describe(s: Session) {
   const p = s.pending;
   return 'Horizon · ' + s.status + ' · ' + s.steps.length + ' completed segments' +
-    (p ? ' · ' + p.offset + '/' + p.size + ' characters · resume' + (p.text === undefined ? ' with the same file' : '') : '');
+    (p ? ' · ' + p.offset + '/' + p.size + (p.investigation ? ' roles' : ' characters') +
+      ' · resume' + (p.text === undefined ? ' with the same file' : '') : '');
 }
 
 // A submitted instruction and the latest brief are always preferred. Retrieve
@@ -83,7 +91,22 @@ function segment(s: Session, input: string) {
   const notes = recall(s.steps, evidence, s.window - (end - at));
   const payload = JSON.stringify({ goal: s.goal, segment: s.steps.length + 1, finalSegment: end === input.length,
     previousSegments: s.steps.length, recalled: notes, evidence });
-  return { payload, end, evidence, recalled: notes.length };
+  return { payload, end, evidence, recalled: notes.length, role: undefined };
+}
+
+// The first two requests never see one another's output or prior case notes.
+// Only the planner receives their assessments, as data in the user message.
+function investigation(s: Session, input: string) {
+  const index = s.pending!.offset;
+  const role = investigationRoles[index];
+  const report = JSON.parse(input);
+  const findings = report.findings.slice(0, Math.max(1, Math.floor(s.window / 420)));
+  const evidence = { ...report, findings, omitted: report.totalFindings - findings.length };
+  const reviews = index === 2 ? s.steps.slice(-2).map(step => ({
+    role: step.role, note: step.note.slice(0, Math.floor(s.window / 4))
+  })) : [];
+  const payload = JSON.stringify({ goal: s.goal, role, evidence, reviews });
+  return { payload, end: index + 1, evidence: JSON.stringify(evidence), recalled: reviews.length, role };
 }
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number) {
@@ -93,37 +116,12 @@ function bounded(value: number | undefined, fallback: number, min: number, max: 
   return value;
 }
 
-function acquire(workspace: string) {
-  const name = workspace + '.lock';
-  const busy = () => new Error('Horizon is locked. Wait for the active session to finish.');
-  const create = () => publish(name, String(process.pid));
-  try { create(); }
-  catch (error: any) {
-    if (error.code !== 'EEXIST') throw error;
-    // Serialize recovery and re-read the owner under the recovery lock. A
-    // crashed client must not block tomorrow's resume. Signal 0 checks liveness only.
-    const recovery = workspace + '-reclaim.lock';
-    try { publish(recovery, String(process.pid)); }
-    catch { throw busy(); }
-    try {
-      const owner = Number(readPrivate(name, 32));
-      if (!Number.isSafeInteger(owner) || owner <= 0) throw busy();
-      let exited = false;
-      try { process.kill(owner, 0); } catch (check: any) { exited = check.code === 'ESRCH'; }
-      if (!exited) throw busy();
-      unlinkSync(dataPath(name));
-      try { create(); } catch { throw busy(); }
-    } finally { unlinkSync(dataPath(recovery)); }
-  }
-  return () => unlinkSync(dataPath(name));
-}
-
 export async function horizon(command: string, arg: string, options: Options): Promise<string> {
   const { consent, signal, getAnalyst, progress } = options;
   signal.throwIfAborted();
   const workspace = workspaceId();
   const readOnly = command === 'show' || command === 'status';
-  if (!['start', 'ask', 'file', 'review', 'resume', 'status', 'show', 'encrypt', 'forget'].includes(command)) return usage;
+  if (!['start', 'ask', 'file', 'review', 'investigate', 'resume', 'status', 'budget', 'show', 'encrypt', 'forget'].includes(command)) return usage;
   const unlock = readOnly ? undefined : acquire(workspace);
   try {
     const checkpoint = readCase(workspace);
@@ -133,13 +131,15 @@ export async function horizon(command: string, arg: string, options: Options): P
       const goal = mask(arg).trim();
       if (!goal || goal.length > 1200) throw new Error('Provide a redacted goal of 1–1200 characters.');
       const state: Session = { version: 1, workspace, goal, steps: [], status: 'ready',
+        remaining: bounded(options.caseCalls, defaultBudget, 0, maxBudget),
         window: bounded(options.window, 16000, MIN_WINDOW, 65536) };
       writeCase(workspace, JSON.stringify(state), 'create');
       return 'Horizon ready. Use horizon review for local findings, horizon ask for text or horizon file for a redacted document.';
     }
     if (!saved || !checkpoint) return 'No Horizon case in this workspace. ' + usage;
     if (command === 'status') return describe(saved) +
-      (checkpoint.legacy ? ' · legacy plaintext · run horizon encrypt' : ' · encrypted');
+      (checkpoint.legacy ? ' · legacy plaintext · run horizon encrypt' : ' · encrypted') +
+      ' · ' + (saved.remaining ?? defaultBudget) + ' requests remaining';
     if (command === 'encrypt') {
       if (!checkpoint.legacy) return 'Horizon case is already encrypted.';
       if (!await consent('Encrypt the legacy checkpoint in place and create a local key in ~/.vertex-horizon-keys?'))
@@ -150,11 +150,23 @@ export async function horizon(command: string, arg: string, options: Options): P
     }
     if (checkpoint.legacy && command !== 'forget')
       throw new Error('Legacy plaintext case. Use horizon encrypt before continuing.');
+    if (command === 'budget') {
+      if (!/^\d+$/.test(arg)) throw new Error('Use horizon budget <remaining requests> between 0 and 8192.');
+      const next = bounded(Number(arg), defaultBudget, 0, maxBudget);
+      if (!await consent('Set remaining Horizon requests from ' + (saved.remaining ?? defaultBudget) + ' to ' + next +
+          '? Each request can consume credits. This does not start or resume work.')) return 'Budget unchanged.';
+      signal.throwIfAborted();
+      saved.remaining = next;
+      if (saved.status === 'budget' && next > 0) saved.status = 'call-limit';
+      writeCase(workspace, JSON.stringify(saved), 'update', checkpoint.keyId);
+      return 'Horizon · ' + next + ' requests remaining.';
+    }
     if (command === 'show') {
       const index = arg ? Number(arg) : saved.steps.length;
       if (!Number.isSafeInteger(index) || index < 1 || index > saved.steps.length)
         throw new Error('Choose a completed segment.');
-      return 'Segment ' + index + '\n' + mask(saved.steps[index - 1].note);
+      const step = saved.steps[index - 1];
+      return 'Segment ' + index + (step.role ? ' · ' + step.role : '') + '\n' + mask(step.note);
     }
     if (command === 'forget') {
       const target = checkpoint.legacy ? 'plaintext checkpoint' : 'encrypted checkpoint and its local key';
@@ -165,33 +177,44 @@ export async function horizon(command: string, arg: string, options: Options): P
     }
     if (saved.pending && command !== 'resume') throw new Error('A document is pending. Resume it before adding another.');
     if (!saved.pending && command === 'resume') return describe(saved) + ' · nothing pending';
+    saved.remaining ??= defaultBudget;
+    if (!saved.remaining) {
+      options.onPause?.('budget');
+      return 'Horizon request budget exhausted. Use horizon budget <remaining requests> to set a new limit.';
+    }
     const file = command === 'file' || (command === 'resume' && saved.pending?.text === undefined);
     if (file && !arg) throw new Error('Supply the same workspace-relative .txt, .md or .jsonl document.');
     if (!file && command === 'resume' && arg) throw new Error('Use resume with no arguments for submitted text.');
-    if (command === 'review' && !arg) throw new Error('Select a workspace sign-in JSONL file.');
+    const investigating = command === 'investigate' || saved.pending?.investigation === true;
+    const localReport = command === 'review' || command === 'investigate';
+    if (localReport && !arg) throw new Error('Select a workspace sign-in JSONL file.');
     const input = file ? mask(readInput(arg, /\.(?:txt|md|jsonl)$/i, MAX_INPUT))
-      : command === 'review' ? JSON.stringify(await defend(arg, consent, signal))
+      : localReport ? JSON.stringify(await defend(arg, consent, signal, options.baseline))
       : command === 'resume' ? saved.pending!.text! : mask(arg);
     if (!input.trim() || input.length > (file ? MAX_INPUT : 64000))
       throw new Error('Provide nonempty redacted text or a document within the size limit.');
     const digest = sha256(input);
-    if (saved.pending && (saved.pending.digest !== digest || saved.pending.size !== input.length))
+    const size = investigating ? investigationRoles.length : input.length;
+    if (saved.pending && (saved.pending.digest !== digest || saved.pending.size !== size))
       throw new Error('Document changed since checkpoint. No request sent.');
-    if (saved.steps.length >= MAX_STEPS) throw new Error('Horizon case full. Review your notes before starting a new case.');
+    if (saved.steps.length + (investigating ? size - (saved.pending?.offset ?? 0) : 1) > MAX_STEPS)
+      throw new Error('Horizon case full. Review your notes before starting a new case.');
     const analyst = getAnalyst();
     if (saved.provider && analyst.id !== saved.provider) throw new Error('Restore the original Horizon endpoint and model to continue.');
-    const calls = bounded(options.calls, 16, 1, 2048);
-    const source = command === 'review' ? 'local findings' : file ? 'document text' : 'submitted text';
-    const allowed = await consent('Send Horizon goal, prior notes and ' + source + ' (' + input.length + ' characters) to\n' +
-      analyst.label + '\nUp to ' + calls + ' requests. May consume credits. Save encrypted notes on disk. No tools.');
+    const calls = Math.min(saved.remaining, bounded(options.calls, 16, 1, 2048));
+    const source = investigating ? 'local findings and role assessments for analysis, independent review and response planning'
+      : 'prior notes and ' + (localReport ? 'local findings' : file ? 'document text' : 'submitted text');
+    const allowed = await consent('Send Horizon goal, ' + source + ' (' + input.length + ' input characters) to\n' +
+      analyst.label + '\nUp to ' + calls + ' requests. Case has ' + saved.remaining +
+      ' remaining. May consume credits. Save encrypted notes on disk. No tools.');
     signal.throwIfAborted();
     if (!allowed) {
       options.onPause?.('declined');
       return 'Horizon declined. No request sent.';
     }
     saved.provider = analyst.id;
-    saved.pending ??= { digest, size: input.length, offset: 0, text: file ? undefined : input };
-    let storedBytes = 0;
+    saved.pending ??= { digest, size, offset: 0, text: file ? undefined : input, investigation: investigating || undefined };
+    let storedBytes = Buffer.byteLength(JSON.stringify(saved));
     const save = (status: Session['status']) => {
       saved.status = status;
       const data = JSON.stringify(saved);
@@ -199,19 +222,22 @@ export async function horizon(command: string, arg: string, options: Options): P
       if (storedBytes > MAX_STATE) throw new Error('Checkpoint capacity reached. Previous state preserved.');
       writeCase(workspace, data, 'update', checkpoint.keyId);
     };
-    save('running');
     let overflowPayload: string | undefined;
     for (let call = 1; call <= calls; call++) {
       if (signal.aborted) { save('cancelled'); break; }
       if (saved.steps.length >= MAX_STEPS || storedBytes > MAX_STATE - 50000) {
         save('capacity'); break;
       }
-      const part = segment(saved, input);
+      const part = investigating ? investigation(saved, input) : segment(saved, input);
       // A tiny final segment may already have no history left to remove.
       if (part.payload === overflowPayload) { save('context'); break; }
-      progress?.('Horizon · request ' + call + '/' + calls + ' · segment ' + (saved.steps.length + 1) +
-        ' · recalled ' + part.recalled + ' · ' + saved.pending.offset + '/' + input.length);
-      const reply = await analyst.request(part.payload, signal);
+      // Reserve before dispatch. A process crash or a failed call cannot refund
+      // an attempt that the provider may already have received.
+      saved.remaining--;
+      save('running');
+      progress?.('Horizon · request ' + call + '/' + calls + ' · ' + (part.role ?? 'segment ' + (saved.steps.length + 1)) +
+        ' · recalled ' + part.recalled + ' · ' + saved.pending.offset + '/' + size);
+      const reply = await analyst.request(part.payload, signal, part.role);
       if (signal.aborted) { save('cancelled'); break; }
       if ('paused' in reply) {
         if (reply.paused === 'context' && saved.window > MIN_WINDOW) {
@@ -224,16 +250,18 @@ export async function horizon(command: string, arg: string, options: Options): P
         break;
       }
       overflowPayload = undefined;
-      saved.steps.push({ excerpt: part.evidence.slice(0, 360), offset: saved.pending.offset, end: part.end, note: reply.note });
-      if (part.end === input.length) {
+      saved.steps.push({ excerpt: part.evidence.slice(0, 360), offset: saved.pending.offset, end: part.end,
+        role: part.role, note: reply.note });
+      if (part.end === size) {
         delete saved.pending;
         save('complete');
-        return describe(saved) + '\n' + reply.note;
+        return describe(saved) + '\n' + (investigating ? saved.steps.slice(-3)
+          .map(step => step.role + '\n' + step.note).join('\n\n') : reply.note);
       }
       saved.pending.offset = part.end;
       save('running');
     }
-    if (saved.status === 'running') save('call-limit');
+    if (saved.status === 'running') save(saved.remaining ? 'call-limit' : 'budget');
     options.onPause?.(saved.status);
     return describe(saved);
   } finally { unlock?.(); }
