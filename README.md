@@ -1,421 +1,317 @@
 # VERTEX
 
-<!-- VERTEX INTERACTIVE OVERVIEW -->
-<div align="center">
+[![CLI checks](https://github.com/vimalspaceton618-afk/vertex/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vimalspaceton618-afk/vertex/actions/workflows/ci.yml)
+[![Windows desktop preview](https://github.com/vimalspaceton618-afk/vertex/actions/workflows/desktop-preview.yml/badge.svg?branch=main)](https://github.com/vimalspaceton618-afk/vertex/actions/workflows/desktop-preview.yml)
+[![Node.js 22 or newer](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](package.json)
+[![Proprietary license](https://img.shields.io/badge/license-proprietary-555555)](LICENSE)
 
-<a href="https://github.com/vimalspaceton618-afk/vertex"><img src="https://img.shields.io/badge/Explore-VERTEX-7C3AED?style=for-the-badge&logo=github&logoColor=white" alt="Explore VERTEX"></a>
-<a href="#quick-demo"><img src="https://img.shields.io/badge/Try-the%20demo-06B6D4?style=for-the-badge&logo=windowsterminal&logoColor=white" alt="Try the demo"></a>
-<a href="https://github.com/vimalspaceton618-afk/vertex/issues"><img src="https://img.shields.io/badge/Ideas%20%26%20bugs-Open%20an%20issue-111827?style=for-the-badge&logo=github" alt="Ideas and bugs"></a>
+**Vertex is a terminal coding agent for Git repositories.** Ask it to trace a bug, plan a fix, edit files, and run checks. Follow the work as it streams, queue a follow-up, or interrupt a task from the keyboard.
 
-**Think. Delegate. Inspect. Build.**
+[Quick start](#quick-start) · [Update from main](#update-from-main) · [Terminal controls](#live-terminal) · [Commands](#commands) · [Performance](#response-times) · [Windows desktop](#vertex-studio)
 
-[Quick start](#quick-start) · [Try the command explorer](#command-explorer) · [Architecture](#architecture) · [Contribute](#contributing)
+![Vertex terminal walkthrough with theme selection, attachments, browser research, a queued follow-up, and tool approval](docs/vertex-cli-demo.gif)
 
-</div>
+*Recorded with a local demo provider. Your terminal profile controls the background color.*
 
+## Quick start
 
-[![CI](https://github.com/vimalspaceton618-afk/vertex/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vimalspaceton618-afk/vertex/actions/workflows/ci.yml)
-![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)
-![License: Proprietary](https://img.shields.io/badge/license-proprietary-red)
-
-**A terminal-native AI agent workspace for software engineering, research, and authorized security analysis.**
-
-VERTEX brings an interactive terminal UI, task orchestration across specialized agents, browser-based research, workspace configuration, and optional Docker-backed command execution into one developer workflow.
-
-> **Project status:** VERTEX is under active development. Features, commands, and policy controls can change. Review proposed actions, use a disposable workspace for experiments, and do not treat VERTEX or its Docker sandbox as a complete security boundary.
-
-## Contents
-
-- [Quick demo](#quick-demo)
-- [What VERTEX does](#what-vertex-does)
-- [Requirements](#requirements)
-- [Install](#install)
-- [First run](#first-run)
-- [Common workflows](#common-workflows)
-- [Commands](#commands)
-- [Configuration](#configuration)
-- [Architecture](#architecture)
-- [Security and limitations](#security-and-limitations)
-- [Development and tests](#development-and-tests)
-- [Contributing](#contributing)
-- [Security reports](#security-reports)
-- [License](#license)
-
-## Quick demo
-
-![Vertex CLI walkthrough showing theme setup, the command palette, attachments, live research, approvals, and Markdown export](docs/vertex-cli-demo.gif)
-
-This 26-second walkthrough uses a local demo provider. It shows first-run setup, live research while you type a follow-up, tool approval, and Markdown export.
-
-Try the workflows below after launching Vertex.
-
-<details>
-<summary><strong>▶ Demo 1 — Inspect a codebase</strong></summary>
-
-Start VERTEX in a repository you own, then enter:
-
-```text
-/audit .
-```
-
-Review the returned findings, verify them yourself, and decide which changes to make. The output depends on your configured model, tools, and repository.
-
-</details>
-
-<details>
-<summary><strong>▶ Demo 2 — Research a technical question</strong></summary>
-
-```text
-/search Node.js security advisories
-/summarize-url https://example.com
-```
-
-Use the research results as a starting point and confirm important claims against primary sources.
-
-</details>
-
-<details>
-<summary><strong>▶ Demo 3 — Run a sandbox command</strong></summary>
-
-```text
-/sandbox uname -a
-```
-
-Requires a working Docker daemon and the required image. Docker isolation is a defense-in-depth measure, not a guarantee that all workloads are safe.
-
-</details>
-
-## Command explorer
-
-Use this quick reference to jump to the task you want to try. These are Markdown links, so they work directly on GitHub without JavaScript or external scripts.
-
-| I want to… | Try this | Details |
-| --- | --- | --- |
-| Review local Git changes | `vertex review --stat` | [Review Git changes](#review-git-changes) |
-| Check my environment | `vertex doctor` | [First run](#first-run) |
-| Start the interactive UI | `vertex` | [Install](#install) |
-| Audit a repository | `/audit .` | [Common workflows](#common-workflows) |
-| Run a command in Docker | `/sandbox uname -a` | [Security notes](#security-and-limitations) |
-| Search the web | `/search <query>` | [Commands](#commands) |
-| Summarize a URL | `/summarize-url <url>` | [Commands](#commands) |
-| View available commands | `/help` | [Commands](#commands) |
-| Run regression tests | `npm test` | [Development](#development-and-tests) |
-
-<details>
-<summary><strong>Show all installation commands</strong></summary>
-
-```bash
-git clone https://github.com/vimalspaceton618-afk/vertex.git
-cd vertex
-npm ci
-npm run check:build
-npm link
-vertex doctor
-vertex
-```
-
-Requires Node.js 22+, npm, and Git. Docker is required for Docker-backed sandbox workflows.
-
-</details>
-
-<details>
-<summary><strong>Show the configuration checklist</strong></summary>
-
-- [ ] Run `vertex init` in the intended workspace.
-- [ ] Add the required provider settings to the local `.env`.
-- [ ] Keep API keys private; never commit `.env`.
-- [ ] Run `vertex doctor` to inspect the environment.
-- [ ] Review workspace access and tool approvals before using agents.
-
-</details>
-
-## What VERTEX does
-
-- **Interactive terminal UI** — work with agents from a keyboard-driven terminal interface.
-- **Agent orchestration** — route coding, research, and security tasks to specialized agents.
-- **Developer workflows** — request code analysis, fixes, refactors, and repository-focused assistance.
-- **Authorized security analysis** — organize audits and defensive workflows for systems you own or have permission to assess.
-- **Browser research** — search the web, inspect URLs, summarize pages, and save screenshots.
-- **Docker-backed command execution** — run supported commands in short-lived containers with network access disabled and resource limits applied.
-- **Workspace-aware setup** — initialize local configuration and inspect the environment with diagnostic commands.
-- **Extensible tools and skills** — use available integrations and local Markdown skills, subject to the project's implementation and policy controls.
-
-## Requirements
-
-- **Node.js 22 or newer**
-- **npm** (included with Node.js)
-- **Git**
-- **Docker Engine/Desktop** for Docker-backed sandbox commands
-
-Docker is optional for the basic CLI and terminal UI. Docker-backed execution requires a working Docker daemon and the required image to be available locally.
-
-## Install
-
-### From source
-
-**macOS / Linux / Windows PowerShell**
-
-```bash
-git clone https://github.com/vimalspaceton618-afk/vertex.git
-cd vertex
-npm ci
-npm run check:build
-npm link
-vertex --version
-vertex
-```
-
-`npm link` registers the package's `vertex` executable globally for the current Node/npm installation. Keep the cloned repository in place while using the link.
-
-If the command is not found, check `npm config get prefix`, ensure the npm global executable directory is on your `PATH`, and reopen the terminal. On Windows, the npm global prefix directory must be available on your user `PATH`.
-
-### Check a build or launch after an update
-
-From the root of a Vertex checkout on Windows, Linux or macOS, run the following commands.
+You need **Node.js 22 or newer**, **npm**, and **Git**. Run these commands in a terminal on Windows, macOS, or Linux.
 
 ```sh
+git clone https://github.com/vimalspaceton618-afk/vertex.git
+cd vertex
+npm ci
+npm run check:build
+npm start -- review --stat
+```
+
+`npm ci` builds the CLI. The last command shows the Git status and a summary of staged and unstaged changes without calling a model. A fresh clone should report a clean working tree.
+
+- **Work on Vertex itself** — run `npm start` in this checkout. Use `npm start -- doctor` to check the installation.
+- **Work on another project** — run `npm link` once in this checkout. Then open a terminal in the project you want to work on and follow [First run](#first-run). Keep the linked checkout in place.
+
+<details>
+<summary>Install a standalone copy of the CLI</summary>
+
+From the built checkout, package the CLI and install the resulting archive. Use the filename printed by `npm pack` if your version differs.
+
+```sh
+npm pack
+npm install --global ./vertex-cli-3.0.0.tgz
+vertex --version
+```
+
+This installs a snapshot. Repeat these steps after updating the checkout. If your shell cannot find `vertex`, check `npm config get prefix` and make sure the global executable directory is on your `PATH`.
+
+</details>
+
+## First run
+
+1. In the project you want Vertex to work on, run `vertex init`. It creates a private `.env` template and leaves an existing file untouched.
+2. Choose a [model provider](#configuration) and edit the settings. Keep credentials out of Git.
+3. Run `vertex doctor` to check the workspace and configuration, then `vertex` to start the terminal.
+4. Choose a theme if prompted. Check the directory before granting Vertex permission to read and write its files.
+
+When using `npm start` in the Vertex checkout, use `npm start -- init` and `npm start -- doctor` for the same setup steps.
+
+Try a focused first task in a repository you trust.
+
+```text
+Trace one user action from its entry point to the code that handles it.
+Name the files and the tests that cover it. Explain one missing test.
+Wait for my approval before editing anything.
+```
+
+### Configuration
+
+| Provider | Settings in `.env` |
+| --- | --- |
+| Cloud | Set `BRAIN_MODE=cloud`, `OPENAI_API_KEY`, and `AI_MODEL`. For a custom OpenAI-compatible service, set `OPENAI_BASE_URL` to its API base URL. |
+| Local server | Start an OpenAI-compatible server. Set `BRAIN_MODE=local`, `LOCAL_MODEL`, and `LOCAL_BASE_URL`. The default URL is `http://127.0.0.1:11434/v1`. Set `LOCAL_API_KEY` if required. |
+
+Use the exact model ID your provider serves. Restart Vertex after changing settings.
+
+> [!IMPORTANT]
+> **Local routing allows cloud fallback.** The agent router tries local first in `local` mode. The `offline` value in the starter template currently falls through to the cloud-first default. For sensitive work, review the [provider routes](src/core/agent/BaseAgent.ts) and enforce any network restrictions outside Vertex. Browser tools can also make network requests.
+
+<details>
+<summary>Why is Vertex still using my previous model?</summary>
+
+Vertex loads workspace `.env` values for variables the shell has not already set. It then applies saved settings from `~/.vertexcli/config.json`. On Windows, look in `%USERPROFILE%\.vertexcli\config.json`. The first launch can save provider settings there, including credentials. Keep both files private.
+
+Check the saved model and endpoint, then look for a `BRAIN_ROUTING_MAP` or role-specific overrides such as `AI_MODEL_CODE`, `AI_MODEL_PLAN`, `LOCAL_MODEL_CODE`, and `LOCAL_MODEL_PLAN`. An explicit route can override the order selected by `BRAIN_MODE`. See [configuration loading](src/core/config.ts).
+
+</details>
+
+## Update from main
+
+In an existing **Vertex source checkout** on `main`, run each command only after the previous one succeeds.
+
+```sh
+git status --short --branch
+git pull --ff-only origin main
+npm ci
 npm run check:build
 npm start
 ```
 
-The first command works before installing dependencies. It checks for unmerged Git paths and compares the current source and compiled files with the last successful build. It exits with a nonzero status if a conflict or build problem needs attention. It never pulls, stages, stashes or deletes files.
+If Git reports unmerged paths or files it would overwrite, stop and inspect `git status`. Preserve your changes before retrying. You only need `main` for this workflow.
 
-The second command starts the CLI inside this checkout. It rebuilds missing or changed output with local TypeScript and stops on compilation errors or conflicts in build inputs. If dependencies are missing or the lockfile changed after an update, run `npm ci` first. That command already builds Vertex during installation.
+<details>
+<summary>Git reports <code>deleted by us: .vertex/state.json</code></summary>
 
-The welcome line shows the release version, the Git revision at build time if available, and a short fingerprint of the source and build settings. Local edits can change the fingerprint without changing the Git revision. `vertex --version` still prints only the release version.
+Run `npm run check:build`. If it confirms that the local session file is ignored and absent from `HEAD`, it will suggest the following command to keep the file on disk and remove only its conflicted index entry.
 
-If `vertex` and `npm start` look different, run `vertex doctor` and `npm start -- doctor` in the checkout. Compare **CLI entry** and **Vertex build**. An older release may lack those fields. Use `npm start` for the local copy, or `npm link` to point the global command at it. Each Windows or Linux installation has its own command path.
-
-### Install directly from GitHub
-
-To install the current `main` branch as a global command without manually cloning it:
-
-```bash
-npm install --global git+https://github.com/vimalspaceton618-afk/vertex.git#main
-vertex --version
-vertex
+```sh
+git reset HEAD -- .vertex/state.json
+git status
 ```
 
-This installs the version on `main`, which may change as development continues. It is not a version-pinned release.
+Check the remaining status before pulling. This command leaves other staged files and untracked directories alone.
 
-## First run
+</details>
 
-From the workspace where you intend to use VERTEX:
+<details>
+<summary>Why do <code>vertex</code> and <code>npm start</code> look different?</summary>
 
-1. Create a starter configuration file:
+Run `vertex doctor` and `npm start -- doctor` in the checkout. Compare **CLI entry** and **Vertex build**. The release version can stay the same across many commits. The build label includes the revision at compile time when available and a fingerprint of the build inputs.
 
-   ```bash
-   vertex init
-   ```
+`npm start` checks the local build and recompiles stale or missing output. `npm run check:build` reports problems without rebuilding. To point the global command at this checkout, run `npm link` here. Windows and Linux installations have separate command paths.
 
-   This creates `.env` only if it does not already exist. Credential fields are empty, and the file is created with restrictive permissions where supported.
+</details>
 
-2. Edit `.env` and configure your provider or local model endpoint. Never commit credentials or paste API keys into issues, logs, or chat.
+## Live terminal
 
-3. Run the environment diagnostics:
+The activity line shows the current agent, running tools, retry countdown, or incoming reply. You can type the next prompt while the current one is streaming.
 
-   ```bash
-   vertex doctor
-   ```
+| Key | Action |
+| --- | --- |
+| `/` then a few letters | Filter commands. Use ↑ or ↓ to select and Tab to complete. |
+| `?` | Show keyboard shortcuts. |
+| Tab in a regular prompt | Add workspace files or images before sending. |
+| Shift+Enter or Ctrl+J | Insert a line break in supported terminals. |
+| Enter during a reply | Queue a follow-up. |
+| Esc | Interrupt the running task. |
+| Ctrl+O | Toggle details for the latest turn, including [timings](#response-times). |
+| Ctrl+P | Play the mascot animation when the terminal has room. |
 
-   For machine-readable diagnostics, use `vertex doctor --json`.
+### Lagoon theme
 
-4. Start the interactive UI:
+Type `/theme` and choose **Lagoon** for coral accents. Set your terminal profile background to `#002B36` for dark teal. Use `/clear` to redraw the welcome screen after switching themes.
 
-   ```bash
-   vertex
-   ```
+<details>
+<summary>Launch with Lagoon from a source checkout</summary>
 
-On first launch, VERTEX asks you to explicitly trust the current workspace. Grant access only to a directory you intend the agent to read or modify.
+**Linux and macOS**
 
-### Live terminal
+```sh
+VERTEX_UI_THEME=lagoon npm start
+```
 
-The activity line shows the current agent, tool, retry countdown, or incoming reply. Type during a reply and press Enter to queue a follow-up. Use Esc to interrupt. Press **Ctrl+O** to see how long the latest streamed turn spent on setup, model requests, retries, tools and approvals. Server-side timings are unavailable when a daemon runs the task. These counters stay in memory.
+**Windows Command Prompt**
 
-For coral accents on a dark teal terminal, choose **Lagoon** in `/theme` and set your terminal profile background to `#002B36`. VERTEX leaves the terminal background and saved theme under your control. The header stays in scrollback, so use `/clear` to redraw it after changing themes.
+```bat
+set "VERTEX_UI_THEME=lagoon"
+npm start
+```
 
-Set `VERTEX_UI_REDUCED_MOTION=1` for static labels or `VERTEX_UI_ASCII=1` for plain glyphs. Ctrl+P plays the mascot animation in a sufficiently large terminal. Set `VERTEX_UI_PET=1` to keep the walking mascot during tasks, or `0` to hide the mascot entirely.
-
-## Save a Markdown draft
-
-Save an existing draft to a new file in an existing directory. This command takes an explicit destination, runs without a model or shell agent, and leaves existing files alone.
+**Windows PowerShell**
 
 ```powershell
-vertex save-markdown "D:\Vertex-Audit-Report.md" --from ".\draft.md"
+$env:VERTEX_UI_THEME = "lagoon"
+npm start
 ```
 
-Omit `--from` to accept piped Markdown. In chat, the agent's file tools still use the trusted workspace and request approval.
+`VERTEX_UI_THEME` takes precedence over the saved theme on launch. Set `VERTEX_UI_REDUCED_MOTION=1` for static indicators or `VERTEX_UI_ASCII=1` for plain glyphs. Set `VERTEX_UI_PET=1` to show the walking mascot during tasks or `0` to hide it. The mascot needs at least 50 columns and 18 rows.
 
-## Review Git changes
+</details>
 
-Run these commands from the repository root. The review is local and needs no provider key.
+## Commands
+
+Run these **in your shell**. They work without a model key.
+
+| Command | Result |
+| --- | --- |
+| `vertex --help` | Show CLI commands and flags. |
+| `vertex doctor --json` | Inspect the environment and configuration. |
+| `vertex review` | Show Git status and both staged and unstaged patches. |
+| `vertex review --stat --json` | Return a file summary for scripts. Untracked paths appear in status. |
+| `vertex save-markdown report.md --from draft.md` | Save a new Markdown file in an existing directory. Omit `--from` to read from a pipe. Existing files stay intact. |
+
+Enter these **inside Vertex**. Type `/help` for the full list.
+
+| Task | Commands |
+| --- | --- |
+| Add context | `/attach src/cli.tsx` adds a workspace path to the next prompt. Quote paths with spaces. `/detach` clears pending attachments. |
+| Clarify a task | `/grill-me` asks the agent to interview you with up to three questions, one at a time. |
+| Set a goal | `/goal <task>` asks the agent to work toward an objective within the configured execution limits. |
+| Check the session | `/health`, `/doctor`, `/scope`, `/mode`. Use `/mode safe` to reduce autonomy for this process. |
+| Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
+| Review incident notes | `/triage <redacted evidence>` sends the supplied text to the configured model with agent tools disabled and no previous conversation or workspace memory. |
+| Work with local skills | `/skills` lists skills. `/skills show <name>` displays the Markdown. |
+| Repeat a command | `/schedule <seconds> <command>` repeats a command at that interval while the process runs. |
+| Manage the session | `/theme`, `/clear`, `/exit` |
+
+### Common workflows
+
+<details>
+<summary>Fix a bug and review the result</summary>
+
+Attach the failing test and the implementation with `/attach`, then send a prompt like this one.
+
+```text
+Reproduce the failure with the smallest relevant test. Explain the cause,
+make a focused fix, and rerun that test. Preserve unrelated edits.
+List the files you changed and any checks you could not run.
+```
+
+In a second terminal at the project root, use `vertex review --stat` to check the scope, then `vertex review` to inspect the patch.
+
+</details>
+
+<details>
+<summary>Research a dependency before changing it</summary>
+
+```text
+Find the installed version of Ink in the Vertex checkout.
+Compare its API with the current official migration guide.
+Cite the pages you read and list affected files. Leave the code unchanged.
+```
+
+Replace Ink with a dependency from your project. Browser workflows use Puppeteer. If launch fails, set `PUPPETEER_EXECUTABLE_PATH` to a working Chrome, Chromium, or Edge executable. Check the cited pages before applying a migration.
+
+</details>
+
+<details>
+<summary>Run a command in Docker</summary>
+
+With a running Docker daemon and the default `alpine:latest` image available locally, enter `/safe-sandbox uname -a`. Review the proposed action before approving it. Container isolation applies to the sandboxed command. Other tools may operate directly on your machine.
+
+</details>
+
+### Scripts and automation
 
 ```sh
-vertex review                 # Show status and both staged and unstaged patches
-vertex review --stat          # Show per-file summaries for staged and unstaged changes
-vertex review --stat --json   # Use the same summary in scripts
-```
-
-Untracked paths appear in the status. Vertex leaves the working tree and index unchanged.
-
-## Common workflows
-
-### Inspect a repository
-
-In the VERTEX prompt:
-
-```text
-/audit .
-```
-
-Use the findings to guide a manual review and remediation. Audit results are suggestions and should be verified before being treated as confirmed vulnerabilities.
-
-### Triage pasted incident evidence
-
-Paste a request beginning with `/triage` followed by your evidence. Vertex also recognizes the `SECURITY AGENT TEST — READ-ONLY INCIDENT TRIAGE` heading. Sentinel analyzes the current text using your configured model, with zero agent tools and without prior conversation or workspace memory. Paste relevant records directly into the prompt.
-
-### Run a command in Docker
-
-```text
-/sandbox uname -a
-```
-
-The standard Docker sandbox is configured with no container network access, a 256 MiB memory limit, a 64-process limit, dropped Linux capabilities, a timeout, and automatic container cleanup. See [Security and limitations](#security-and-limitations).
-
-### Research a URL
-
-```text
-/search Node.js security advisories
-/open https://example.com
-/summarize-url https://example.com/article
-/screenshot-url https://example.com
-```
-
-### Use the CLI without the interactive UI
-
-```bash
-vertex --run "Summarize the structure of this repository"
-vertex --run "Summarize the structure of this repository" --json
-vertex doctor --json
-```
-
-**Caution:** `vertex --run ... --yes` automatically approves tool confirmations in headless mode. Use it only for trusted prompts in a disposable, controlled environment. Do not use it as a shortcut for running untrusted instructions.
-
-Plain `--run` streams the response as it arrives. Use `--json` when a script expects one complete document. Parallel tools report progress as each finishes. The next model request receives the results in the original order.
-
-### Measure response latency
-
-To measure an agent turn with your configured provider, use the following command. It sends the prompt to that provider and may use your API quota.
-
-```sh
+vertex --run "Explain how this project runs its tests"
 vertex --run "Reply with OK" --json --timings
 ```
 
-The usual reply goes to standard output. The timing record goes to standard error. See [how to read a turn](docs/first-prompt.md) for the meaning of each field.
+Plain `--run` streams text. With `--json`, the CLI writes one complete response to standard output. `--timings` writes a separate JSON record to standard error for agent turns. Built-in commands such as `--run /health` bypass the agent and produce no timing record. Agent prompts may consume provider quota.
 
-After `npm ci`, run the benchmark in the checkout.
+> [!WARNING]
+> Headless mode declines tool confirmations by default. `--yes` automatically approves them. Use it only with trusted input in a controlled workspace.
+
+## Response times
+
+Press **Ctrl+O** to see setup time, first model output, request count, retry waits, tools, approvals, first visible text, and total time when available. A daemon-backed turn shows only timings the terminal can observe. Parallel tool intervals overlap, so adding the individual fields can overstate the total.
+
+The [first-prompt benchmark](docs/first-prompt.md) compared 50 alternating pairs of launches on Linux with Node.js 24.24.0 and a local streaming test provider.
+
+| Median time | Before (`da74ffd`) | After (`fb2897b`) |
+| --- | ---: | ---: |
+| Enter to first visible text | 104.8 ms | 71.6 ms |
+| Launch to first visible text | 596.0 ms | 592.1 ms |
+
+The median wait **after pressing Enter fell by 32%**. Some setup moved to the initial screen, so the full launch time changed little. The slowest replies varied across runs. These measurements exclude hosted model latency.
+
+<details>
+<summary>Run the benchmark without an API key</summary>
+
+From a built source checkout, choose a scenario. Each command below runs 20 samples per scenario.
 
 ```sh
 npm run bench:latency -- 20
 npm run bench:latency -- 20 tui
+npm run bench:latency -- 20 tui-idle
 ```
 
-The first command covers all scenarios. The second runs just the first interactive prompt. Both use 20 samples per scenario with temporary workspaces and a provider running on loopback. Neither needs a model key. The [latency report](docs/response-latency.md) explains the original measurements and retry policy.
+The first command covers startup, interactive replies, streaming, provider fallback, and parallel tools. `tui` measures the first interactive prompt. `tui-idle` adds a 250 ms pause before accepting workspace trust. See the [latency report](docs/response-latency.md) for the earlier measurements and retry policy.
 
-## Commands
-
-The interactive prompt supports the following command families. Use `/help` in VERTEX for the current in-app list and usage.
-
-| Command | Purpose |
-| --- | --- |
-| `/help`, `/clear`, `/exit` | Help, clear conversation history, and exit |
-| `/health`, `/doctor`, `/scope` | Inspect runtime status, environment diagnostics, and policy scope |
-| `/init`, `/mode` | Create a local configuration template or inspect/downgrade autonomy mode |
-| `/audit [path]` | Request a security audit of a path |
-| `/triage <evidence>` | Analyze pasted incident evidence with Sentinel and zero tools |
-| `/sandbox <command>`, `/safe-sandbox <command>` | Run a command using a Docker-backed sandbox workflow |
-| `/search <query>`, `/open <url>` | Search the web or inspect a URL |
-| `/summarize-url <url>`, `/screenshot-url <url>` | Summarize a page or save a screenshot |
-| `/goal <task>`, `/schedule <...>` | Request bounded goal execution or scheduling |
-| `/grill-me`, `/learn` | Clarify requirements or extract learned rules |
-| `/skill <...>`, `/skills` | Use supported science lookups or inspect local Markdown skills |
-| `/nyx`, `/recon`, `/sentinel`, `/phantom` | Route to specialized security workflows; use only with proper authorization |
-| `/loot`, `/attack-graph`, `/gpu` | Access supported data-store, graph, or GPU-job workflows |
-
-Command availability and behavior may vary by version. Check `/help` before relying on a command in an automated workflow.
-
-## Configuration
-
-`vertex init` creates a workspace-local `.env` template. VERTEX also maintains global configuration under `~/.vertexcli/config.json`.
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `OPENAI_API_KEY` | Empty | API key for the configured cloud provider |
-| `OPENAI_BASE_URL` | Empty | Optional OpenAI-compatible provider endpoint |
-| `BRAIN_MODE` | `cloud` | Provider mode: `cloud`, `local`, or `offline` |
-| `AI_MODEL` | Runtime default | Optional model identifier |
-| `LOCAL_BASE_URL` | `http://127.0.0.1:11434/v1` | Local OpenAI-compatible endpoint, such as an Ollama endpoint |
-| `LOCAL_MODEL` | Empty | Model identifier for local/offline mode |
-| `WORKSPACE_ROOT` | Empty | Optional workspace-root restriction |
-| `SHELL_TIMEOUT_MS` | `60000` | Subprocess timeout in milliseconds |
-
-The starter `.env` documents only the most common settings. Advanced model routing and other runtime options are defined in the source configuration and may change over time.
+</details>
 
 ## Architecture
 
-VERTEX is implemented in TypeScript on Node.js. The terminal UI uses React and Ink. An agent manager coordinates specialized agents and tools; browser workflows use Puppeteer, while sandboxed command execution uses Docker when configured and available.
+The CLI runs on Node.js and TypeScript. The [React and Ink terminal](src/ui.tsx) and [headless CLI](src/cli.tsx) handle built-in commands directly. For agent tasks, the [agent manager](src/core/agent/AgentManager.ts) can delegate work to specialists.
 
-At a high level:
+| Specialist | Responsibility |
+| --- | --- |
+| [ExploreAgent](src/agents/ExploreAgent.ts) and [PlanAgent](src/agents/PlanAgent.ts) | Find relevant code and plan changes. |
+| [DeveloperAgent](src/agents/DeveloperAgent.ts) | Implement changes in the workspace. |
+| [QualityAgent](src/agents/QualityAgent.ts) | Check the implementation. Delegated developer tasks request a verification pass by default unless disabled. |
+| [BrowserAgent](src/agents/BrowserAgent.ts) | Search public sources, read pages, and collect references. |
+| [SentinelAgent](src/agents/SentinelAgent.ts) | Review defensive incident evidence, including the tool-free `/triage` path. |
 
-1. **CLI and TUI** — accept interactive prompts or supported headless commands.
-2. **Agent orchestration** — route tasks to agents and tools.
-3. **Tool and policy layer** — apply the project's authorization and confirmation rules.
-4. **Integrations** — connect supported browser, filesystem, development, and research capabilities.
-5. **Execution and state** — use workspace configuration and optional Docker-backed execution.
+The [agent runtime](src/core/agent/BaseAgent.ts) streams replies and runs tool calls. Parallel tools can report progress as each finishes. The next model request receives their results in the original call order.
 
-This describes the intended component boundaries, not a formal security guarantee. Review the implementation and current limitations before using VERTEX in a sensitive environment.
+## Vertex Studio
+
+The [Windows desktop preview](desktop/README.md) is a separate Electron app. Select a Git repository, choose which files to share, preview the source payload, then review proposed edits before applying them. Studio asks for approval before running a test command. The current patch workflow edits existing files.
+
+For the unsigned Windows build, open the [desktop workflow](https://github.com/vimalspaceton618-afk/vertex/actions/workflows/desktop-preview.yml) and choose a successful `main` push with the `vertex-windows-preview` artifact. It contains the installer and the portable `Vertex-win-x64.zip`.
 
 ## Security and limitations
 
-VERTEX can read or modify files in a trusted workspace and may invoke tools or subprocesses. Run it with the least privilege practical for your task.
-
-- Use VERTEX only on systems and targets you own or are explicitly authorized to assess.
-- Do not point it at production infrastructure, sensitive repositories, or directories containing credentials unless your threat model and access controls permit it.
-- Keep API keys in private configuration; never commit `.env` or secrets.
-- Review generated commands, code changes, research findings, and agent output before acting on them.
-- Prefer a disposable workspace and a separate VM for experiments involving untrusted code.
-- Docker isolation reduces exposure but does not guarantee that a workload is safe. Keep the host and Docker installation updated.
-- Treat local skills, prompts, scraped pages, and retrieved content as untrusted input.
-
-**Important:** the headless `--yes` flag bypasses interactive tool confirmations. Do not combine it with untrusted prompts or sensitive workspaces. VERTEX is actively evolving; do not assume every tool has identical enforcement semantics or that the project has undergone an independent penetration test.
-
-For details on reporting vulnerabilities, see [SECURITY.md](SECURITY.md).
+- Use a workspace you trust and only assess systems you have permission to review. Vertex can modify files and run subprocesses with your account permissions.
+- Check the workspace root before starting. The global `WORKSPACE_ROOT` setting overrides the default directory for workspace file tools. The shell tool uses `SHELL_TIMEOUT_MS` for its default timeout of 60,000 ms.
+- Review the selected model endpoint before sharing code, attachments, or incident records. Redact secrets. Keep credentials out of prompts, logs, and issue reports.
+- Treat web pages, local skills, and model output as untrusted input. Inspect commands and diffs before approving them. Run untrusted code in a disposable environment.
+- Report vulnerabilities privately using [SECURITY.md](SECURITY.md). Use [GitHub issues](https://github.com/vimalspaceton618-afk/vertex/issues) for ordinary bugs and feature requests.
 
 ## Development and tests
 
-Install dependencies, compile the TypeScript source, and run the regression suite:
+After `npm ci`, run the CLI and desktop regression suites from the repository root.
 
-```bash
-npm ci
-npm run build
+```sh
 npm test
+npm --prefix desktop test
 ```
 
-The test script builds the project and runs the Node.js test suites, including UI regression tests. CI also exercises build/test and packaging workflows across supported runner environments. A passing test suite is useful evidence, but it is not proof that every security property holds.
+`npm test` rebuilds the CLI. For browser integration tests, set `VERTEX_TEST_BROWSER=1` and make a compatible browser available. The [CI workflow](.github/workflows/ci.yml) also checks global installation on Linux, macOS, and Windows.
 
 ## Contributing
 
-Bug reports, documentation fixes, feature requests, and code contributions are welcome. Before opening a pull request:
-
-1. Read [CONTRIBUTING.md](CONTRIBUTING.md).
-2. Keep the change focused and explain its motivation.
-3. Add or update tests for behavior changes.
-4. Run `npm test` and report any limitations in the PR description.
-
-## Security reports
-
-Please follow [SECURITY.md](SECURITY.md). Prefer GitHub's private vulnerability reporting or security-advisory workflow when available. Avoid publishing exploitable details in a public issue before maintainers can assess them.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Include the problem, the change, and the checks you ran. For behavior changes, add a regression test.
 
 ## License
 
-VERTEX is proprietary software. The repository's [LICENSE](LICENSE) describes the permitted evaluation/contribution use and restrictions. No open-source license is granted; redistribution or other use beyond the stated permissions requires written permission from the rights holder.
+Vertex is proprietary software. See the [SpaceTon license](LICENSE) for evaluation and contribution permissions and restrictions on copying, redistribution, and commercial use.
