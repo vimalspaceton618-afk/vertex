@@ -78,9 +78,38 @@ Run `npm start -- defend --watch --persist examples/defense/auth.jsonl` from the
 | `/defend --watch-status events.jsonl` | Read saved counters, file generation and byte offset. No model call. |
 | `/defend --forget-watch events.jsonl` | After confirmation, remove the saved watch and its key. Keep the original log, Horizon case and installed rules. |
 
-Each file has a separate checkpoint and key named with a `watch-` prefix in the [private storage directories](#checkpoint-storage-and-migration). The encrypted state holds position, tail hash, counters, recent salted ID hashes and the active correlation window, including success resets. Sentinel reads unfinished lines from the original file on restart. Treat the checkpoint as sensitive because event times and recurring identities can still reveal patterns.
+Each file has a separate checkpoint and key named with a `watch-` prefix in the [private storage directories](#checkpoint-storage-and-migration). The encrypted state holds position, tail hash, counters, recent salted ID hashes, up to 50 reported findings and the active correlation window, including success resets. Sentinel reads unfinished lines from the original file on restart. Treat the checkpoint as sensitive because event times and recurring identities can still reveal patterns.
 
 Sentinel saves after output writes complete, whenever caught up, on a detected rotation, on a clean stop and every 64 reads during a backlog. A crash can replay output since the last save. When consuming JSON, use the `restored` event and cumulative `totals` to resume tracking progress. Keep the source log available. The file must exist when starting. An unreadable key or failed integrity check stops recovery. An ordinary `--watch` ignores any saved watch and starts from the beginning without changing it.
+
+### Run a background monitor
+
+Use this mode for an approved local JSONL export that grows while the terminal is closed. Try the first command with the bundled sample and wait for startup confirmation. Close Vertex and run the remaining commands as needed from the same directory.
+
+```sh
+npm start -- defend --background --hours 8 examples/defense/auth.jsonl
+npm start -- defend --watch-status examples/defense/auth.jsonl
+npm start -- defend --alerts examples/defense/auth.jsonl
+npm start -- defend --stop examples/defense/auth.jsonl
+```
+
+Inside Vertex, replace `npm start -- defend` with `/defend`. The sample contains six records and stays unchanged. Expect two findings including one urgent signal. A previous persistent watch resumes at its saved position.
+
+- **Scope and consent.** Each launch asks for approval to follow one file and store encrypted progress. The first installation of the local rules requires a separate approval. Neither `--yes`, piped input, `--run` nor daemon mode can grant these approvals. Only one persistent writer per workspace and log can run at once.
+- **Lifetime.** The default is 24 hours. Specify a whole number from 1 through 168 with `--hours`. The worker can survive terminal closure. It installs no boot service, uses no model credits and has no network listener. A reboot, account logout policy or machine suspension can interrupt monitoring. After an interruption, rerun the start command and check for gaps.
+- **Health.** The worker records a heartbeat approximately every five seconds. `--watch-status --json` reports `background.state`, the start time, last check and deadline when available. Times are in UTC. A private, unencrypted health file stores the process ID, random run identifier, state and times. It contains no log path, event content, account or device identifier.
+- **Stopping.** Use `--stop` with the same log. Vertex requests a cooperative stop for that run and waits up to ten seconds for the final save and lock release. If the command times out, check status. A stop request for a previous run cannot terminate its replacement. Use `--forget-watch` after stopping to delete saved state and its key.
+
+| Background state | What to do |
+| --- | --- |
+| `active` | Check the last heartbeat and accepted, duplicate, skipped and late counters. |
+| `waiting` | Check the export path. The worker is waiting for a missing file to return. |
+| `stale` | The heartbeat is over 15 seconds old or the process no longer owns its lock. Check for gaps before resuming. |
+| `stopped` or `expired` | The worker stopped or reached its deadline. Start again to extend coverage. |
+| `failed` | Check the source file, permissions, checkpoint and matching key. Try a foreground persistent watch for the error message. |
+| `inactive` | No background run is recorded for this watch. A foreground monitor may still be running. |
+
+**Retained evidence.** `--alerts` reads the latest committed checkpoint from either persistent mode. It keeps up to 50 reported findings, preferring newer batches and prioritizing urgent findings within each batch. The display puts retained urgent findings first. Check `omitted` for findings outside this list. Older checkpoints may have counters without retained findings. A quiet log never backfills past records. Keep the original exports and inspect file generations and line numbers. Alerts stay local until you explicitly approve a Horizon review.
 
 ### Reproduce the synthetic evaluation
 
@@ -120,6 +149,8 @@ Use a trusted directory. Inside the Vertex terminal, try the following commands 
 | `start <goal>` | Create one local case for the current working directory. No model request. |
 | `review <log.jsonl>` | Run Sentinel locally and submit the derived report after a separate approval. Raw sign-in records stay local. |
 | `investigate <log.jsonl>` | Run an evidence analysis, an independent review and a response plan using derived findings. |
+| `investigate-watch <log.jsonl>` | Review the retained findings and aggregate counters in an encrypted checkpoint. This works with a stopped watch. |
+| `verify-watch <log.jsonl>` | Compare the last completed watch review to the saved evidence and current log position locally. No provider request. |
 | `budget <number>` | Set the remaining request allowance for this case after confirmation. Zero pauses new requests. |
 | `ask <text>` | Send a submitted question or observation. Use redacted data only. |
 | `file <path>` | Submit the **contents** of a reviewed `.txt`, `.md` or `.jsonl` document in segments. Choose `review` to share only derived signals. |
@@ -134,6 +165,15 @@ Use a trusted directory. Inside the Vertex terminal, try the following commands 
 Start a case, then use `/horizon investigate examples/defense/auth.jsonl`. For a comparison, add `--baseline history.jsonl` before the current file. The three roles run sequentially on the same configured provider and model. Their contexts are separate. The first two receive the goal and findings without prior case notes or one another's responses. The response planner also receives excerpts from both assessments. It identifies disagreements and proposes verification, containment, rollback and recovery steps for an authorized human. No account, host or network control runs from the model's output.
 
 Horizon saves each completed role. A paused investigation resumes with `/horizon resume` using the saved report, even if the underlying log changes. A fresh investigation reads the current evidence. If the report exceeds the context budget, each role sees a subset ordered by priority with an omitted count. Review the original log before making an operational decision.
+
+For a saved watch, start a case, check its remaining budget, then run the following commands in Vertex.
+
+```text
+/horizon investigate-watch examples/defense/auth.jsonl
+/horizon verify-watch examples/defense/auth.jsonl
+```
+
+The first command asks before sending the goal, counters, retained findings and role assessments to the configured model. Raw log records, device identities, hashes and file paths stay out of the generated report. The second command works even with zero requests remaining. It checks the last completed watch review against the current checkpoint, file identity, size, final 256 bytes and any incomplete line. A changed snapshot or unfinished record returns exit code 2 in the CLI. Missing or unreadable evidence returns a command error. A match checks freshness only. Earlier edits with the same file length and tail can go unnoticed. Verify incident conclusions and original evidence independently.
 
 The case begins with 256 requests by default. Older cases without a counter start with the same allowance on upgrade. Use `/horizon budget 3` to set exactly three **remaining** attempts. Setting an allowance requires approval and never starts work. Each attempt is reserved on disk before dispatch. A crash, failed request, quota error or context retry can consume an attempt. Declining a batch consumes none. The lower of the batch and remaining case limits applies. These are request counts. For a hard currency limit, configure billing controls with your provider.
 
@@ -175,6 +215,7 @@ Stored data includes the goal, pending inline text, document digests, offsets, s
 
 ## Engineering references
 
+- [Node.js detached processes](https://nodejs.org/api/child_process.html#optionsdetached) and [IPC disconnection](https://nodejs.org/api/process.html#processdisconnect) inform the background worker lifecycle.
 - [NIST SP 800-137](https://csrc.nist.gov/pubs/sp/800/137/final) provides background on continuous security monitoring. [Node.js file system documentation](https://nodejs.org/api/fs.html#inodes) explains platform and file replacement behavior.
 - [OWASP cryptographic storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html) and [Node.js authenticated encryption](https://nodejs.org/api/crypto.html) informed the checkpoint design.
 - [NIST SP 800-61 Rev. 3](https://csrc.nist.gov/pubs/sp/800/61/r3/final) informed the separation of detection, response decisions and recovery.

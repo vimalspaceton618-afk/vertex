@@ -49,7 +49,7 @@ export async function startDetector(consent: Consent, signal: AbortSignal, watch
 }
 
 type Event = { time: number; account: string; source: string; success: boolean; line: number; generation: number; recordId?: string };
-type Finding = { kind: 'repeated-failures' | 'multiple-accounts' | 'success-after-failures' | 'multiple-sources' | 'success-after-multiple-sources';
+export type Finding = { kind: 'repeated-failures' | 'multiple-accounts' | 'success-after-failures' | 'multiple-sources' | 'success-after-multiple-sources';
   priority: 'review' | 'urgent'; line: number; firstLine: number; count: number; firstGeneration: number;
   generation: number; recurring?: true };
 
@@ -306,7 +306,7 @@ function* records(input: string) {
   for (const match of input.matchAll(/[^\n]*(?:\n|$)/g)) if (match[0]) yield match[0];
 }
 
-function evidenceReference(f: Finding) {
+export function evidenceReference(f: Finding) {
   const units = f.kind === 'multiple-accounts' ? ' accounts' : f.kind.endsWith('sources') ? ' sources' : ' failures';
   const ref = f.generation === 1 ? 'lines ' + f.firstLine + ' and ' + f.line
     : 'file ' + f.firstGeneration + ' line ' + f.firstLine + ' and file ' + f.generation + ' line ' + f.line;

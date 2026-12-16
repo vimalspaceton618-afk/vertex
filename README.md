@@ -189,6 +189,8 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 | Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
 | Check exported sign-ins | `/defend <file.jsonl>` runs a verified local rule pack. Use `/defend` to check installation status. |
 | Monitor new sign-ins | `/defend --watch <file.jsonl>` follows a local export in the foreground. Press Esc to stop. |
+| Monitor after closing the terminal | `/defend --background --hours 8 <file.jsonl>` starts a local worker after approval. Use `/defend --stop <file.jsonl>` to end it early. |
+| Check monitor health and findings | `/defend --watch-status <file.jsonl>` shows the last check and counters. `/defend --alerts <file.jsonl>` shows the retained findings. |
 | Resume a monitor | `/defend --watch --persist <file.jsonl>` saves encrypted progress. Repeat the command after restarting. |
 | Investigate a sign-in report | `/horizon investigate <file.jsonl>` runs an analyst, an independent reviewer and a response planner with the configured model. |
 | Resume an incident review | `/horizon status` shows the case for this workspace. See [Sentinel and Horizon](#sentinel-and-horizon). |
@@ -271,6 +273,17 @@ npm start -- defend --watch-status examples/defense/auth.jsonl
 
 Sentinel correlates failures across accounts and sources, flags subsequent successes and suppresses duplicate IDs. With a reviewed historical export, `/defend --baseline history.jsonl events.jsonl` labels recurring patterns and puts new reviews first. Every urgent finding keeps its priority. The [monitoring guide](docs/sentinel-horizon.md#monitor-a-growing-log) covers rotation, possible replay after a crash and machine-readable output.
 
+**Background monitoring** keeps working after Vertex closes. Run the first command and approve the duration. Check status and alerts from the same directory in a new terminal. The last command stops the worker early and retains progress.
+
+```sh
+npm start -- defend --background --hours 8 examples/defense/auth.jsonl
+npm start -- defend --watch-status examples/defense/auth.jsonl
+npm start -- defend --alerts examples/defense/auth.jsonl
+npm start -- defend --stop examples/defense/auth.jsonl
+```
+
+The worker follows one local export with encrypted recovery. It makes no model calls or network requests. Each start needs approval. The default is 24 hours, with a maximum of 168. After a reboot or crash, start it again to resume. See [background controls and limits](docs/sentinel-horizon.md#run-a-background-monitor).
+
 **Horizon** is a separate, tool-free case workspace. Enter these commands inside Vertex to analyze the derived findings with your configured model. Check the destination and request limit before approving.
 
 ```text
@@ -281,6 +294,8 @@ Sentinel correlates failures across accounts and sources, flags subsequent succe
 ```
 
 The example sets the remaining allowance to three model requests. The analyst and reviewer each receive a separate copy of the derived findings. The response planner receives their assessments and recommends human verification and recovery steps. No account or device changes run automatically. For a single analysis, use `/horizon review examples/defense/auth.jsonl`. The [request budget](docs/sentinel-horizon.md#investigations-and-request-budgets) counts attempts, including retries. Provider costs vary.
+
+To review saved monitor findings, use `/horizon investigate-watch examples/defense/auth.jsonl` in place of `/horizon investigate`. After completion, `/horizon verify-watch examples/defense/auth.jsonl` checks locally whether the saved findings and log position still match the reviewed snapshot.
 
 Horizon encrypts each completed segment, narrows the context on overflow and pauses on quota errors. Use `/horizon resume` for an interrupted question or report. If status reports a legacy plaintext case, run `/horizon encrypt` once before continuing. Back up the matching local key separately. Losing the key makes the case unreadable. See the [permissions, storage limits and recovery guide](docs/sentinel-horizon.md#checkpoint-storage-and-migration).
 

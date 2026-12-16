@@ -117,12 +117,16 @@ program.command('init')
 
 for (const [name, description] of [
   ['defend', 'Check sign-in JSONL locally with verified Sentinel rules. Omit the file for status.'],
-  ['horizon', 'Tool-free case analysis. Use start, ask, review, investigate, file, resume, status, budget, show, encrypt or forget.']
+  ['horizon', 'Tool-free case analysis. Use start, ask, review, investigate, investigate-watch, verify-watch, file, resume, status, budget, show, encrypt or forget.']
 ] as const) {
   const command = program.command(name)
     .option('--baseline <file>', 'Compare a one-time sign-in review with a reviewed historical JSONL file');
   if (name === 'defend') command.option('--watch', 'Follow a local JSONL file until interrupted')
     .option('--persist', 'Save and resume encrypted progress with --watch')
+    .option('--background', 'Run a local watch after the terminal closes with encrypted recovery')
+    .option('--hours <number>', 'Background time limit in hours, 1 to 168 (default 24)')
+    .option('--alerts', 'Show retained findings from the encrypted watch')
+    .option('--stop', 'Stop the background watch for this log and retain progress')
     .option('--watch-status', 'Show saved progress for this JSONL file')
     .option('--forget-watch', 'Ask to delete saved progress for this JSONL file');
   command.description(description)
@@ -137,7 +141,13 @@ for (const [name, description] of [
       }
       const { runDefenseCli } = await import('./defense/commands.js');
       const opts = command.opts();
+      if (opts.hours !== undefined && !/^\d{1,3}$/.test(opts.hours)) {
+        process.stderr.write('Use --hours with a whole number from 1 to 168.\n');
+        process.exitCode = 1;
+        return;
+      }
       const input = [opts.watch && '--watch', opts.persist && '--persist', opts.watchStatus && '--watch-status',
+        opts.background && '--background', opts.hours && '--hours ' + opts.hours, opts.alerts && '--alerts', opts.stop && '--stop',
         opts.forgetWatch && '--forget-watch', ...args].filter(Boolean).join(' ');
       await runDefenseCli(name, input, Boolean(flags.json), approvalTerminal, () => ConfigManager.init(), opts.baseline);
     });

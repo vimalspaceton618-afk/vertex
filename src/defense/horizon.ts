@@ -2,6 +2,7 @@ import { acquire, readInput, sha256, workspaceId, type Consent } from './storage
 import { investigationRoles, mask, type Analyst, type InvestigationRole, type Pause } from './provider.js';
 import { MAX_STATE, readCase, writeCase, forgetCase } from './checkpoint.js';
 import { defend } from './sentinel.js';
+import { verifyWatch, watchEvidence } from './watch.js';
 
 const MAX_INPUT = 16 * 1024 * 1024;
 const MAX_STEPS = 2048;
@@ -9,11 +10,12 @@ const MIN_WINDOW = 1024;
 const defaultBudget = 256;
 const maxBudget = 8192;
 type Step = { excerpt: string; note: string; offset: number; end: number; role?: InvestigationRole };
-type Pending = { digest: string; offset: number; size: number; text?: string; investigation?: boolean };
+type Pending = { digest: string; offset: number; size: number; text?: string; investigation?: boolean; watchDigest?: string };
 type Session = {
   version: 1; workspace: string; goal: string; provider?: string;
   steps: Step[]; pending?: Pending; window: number;
   remaining?: number;
+  lastWatch?: { digest: string; finalSegment: number };
   status: 'ready' | 'running' | 'complete' | 'call-limit' | 'budget' | 'capacity' | Pause;
 };
 type Options = {
@@ -22,7 +24,7 @@ type Options = {
   calls?: number; window?: number; caseCalls?: number; baseline?: string;
 };
 
-const usage = 'horizon start <goal> | review <auth.jsonl> | investigate <auth.jsonl> | ask <text> | file <notes.txt> | resume [same file] | status | budget <remaining calls> | show [step] | encrypt | forget';
+const usage = 'horizon start <goal> | review <auth.jsonl> | investigate <auth.jsonl> | investigate-watch <log.jsonl> | verify-watch <log.jsonl> | ask <text> | file <notes.txt> | resume [same file] | status | budget <remaining calls> | show [step] | encrypt | forget';
 const validNumber = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 
 function validate(raw: string, workspace: string) {
@@ -40,6 +42,10 @@ function validate(raw: string, workspace: string) {
         'incomplete','cancelled','unsafe-response'].includes(s.status) ||
       (s.provider !== undefined && !/^[a-f0-9]{64}$/.test(s.provider)) ||
       ((p || s.steps.length) && !s.provider) ||
+      (s.lastWatch !== undefined && (!/^[a-f0-9]{64}$/.test(s.lastWatch.digest) ||
+        !validNumber(s.lastWatch.finalSegment, s.steps.length) ||
+        s.steps[s.lastWatch.finalSegment - 1]?.role !== 'Response planner')) ||
+      (p?.watchDigest !== undefined && (!p.investigation || !/^[a-f0-9]{64}$/.test(p.watchDigest))) ||
       (p?.investigation !== undefined && (p.investigation !== true || p.size !== investigationRoles.length ||
         typeof p.text !== 'string' || s.steps.length < p.offset ||
         !investigationRoles.slice(0,p.offset).every((role,i) => s.steps[s.steps.length-p.offset+i].role === role))) ||
@@ -120,8 +126,9 @@ export async function horizon(command: string, arg: string, options: Options): P
   const { consent, signal, getAnalyst, progress } = options;
   signal.throwIfAborted();
   const workspace = workspaceId();
-  const readOnly = command === 'show' || command === 'status';
-  if (!['start', 'ask', 'file', 'review', 'investigate', 'resume', 'status', 'budget', 'show', 'encrypt', 'forget'].includes(command)) return usage;
+  const readOnly = ['show','status','verify-watch'].includes(command);
+  if (!['start', 'ask', 'file', 'review', 'investigate', 'investigate-watch', 'verify-watch', 'resume',
+    'status', 'budget', 'show', 'encrypt', 'forget'].includes(command)) return usage;
   const unlock = readOnly ? undefined : acquire(workspace);
   try {
     const checkpoint = readCase(workspace);
@@ -150,6 +157,16 @@ export async function horizon(command: string, arg: string, options: Options): P
     }
     if (checkpoint.legacy && command !== 'forget')
       throw new Error('Legacy plaintext case. Use horizon encrypt before continuing.');
+    if (command === 'verify-watch') {
+      if (!saved.lastWatch) throw new Error('Complete a watch investigation before checking its evidence.');
+      const issue = verifyWatch(arg, saved.lastWatch.digest);
+      const label = 'Watch review ending at segment ' + saved.lastWatch.finalSegment + ' · ';
+      if (issue) {
+        options.onPause?.('evidence-changed');
+        return label + issue + ' Check coverage and refresh the review.';
+      }
+      return label + 'saved findings and log position match. Verify incident conclusions separately.';
+    }
     if (command === 'budget') {
       if (!/^\d+$/.test(arg)) throw new Error('Use horizon budget <remaining requests> between 0 and 8192.');
       const next = bounded(Number(arg), defaultBudget, 0, maxBudget);
@@ -185,10 +202,12 @@ export async function horizon(command: string, arg: string, options: Options): P
     const file = command === 'file' || (command === 'resume' && saved.pending?.text === undefined);
     if (file && !arg) throw new Error('Supply the same workspace-relative .txt, .md or .jsonl document.');
     if (!file && command === 'resume' && arg) throw new Error('Use resume with no arguments for submitted text.');
-    const investigating = command === 'investigate' || saved.pending?.investigation === true;
+    const watch = command === 'investigate-watch' ? watchEvidence(arg) : undefined;
+    const investigating = Boolean(watch) || command === 'investigate' || saved.pending?.investigation === true;
     const localReport = command === 'review' || command === 'investigate';
     if (localReport && !arg) throw new Error('Select a workspace sign-in JSONL file.');
-    const input = file ? mask(readInput(arg, /\.(?:txt|md|jsonl)$/i, MAX_INPUT))
+    const input = watch ? JSON.stringify(watch.report)
+      : file ? mask(readInput(arg, /\.(?:txt|md|jsonl)$/i, MAX_INPUT))
       : localReport ? JSON.stringify(await defend(arg, consent, signal, options.baseline))
       : command === 'resume' ? saved.pending!.text! : mask(arg);
     if (!input.trim() || input.length > (file ? MAX_INPUT : 64000))
@@ -202,7 +221,8 @@ export async function horizon(command: string, arg: string, options: Options): P
     const analyst = getAnalyst();
     if (saved.provider && analyst.id !== saved.provider) throw new Error('Restore the original Horizon endpoint and model to continue.');
     const calls = Math.min(saved.remaining, bounded(options.calls, 16, 1, 2048));
-    const source = investigating ? 'local findings and role assessments for analysis, independent review and response planning'
+    const source = watch || saved.pending?.watchDigest ? 'saved watch findings, counters and role assessments for a three-role review'
+      : investigating ? 'local findings and role assessments for analysis, independent review and response planning'
       : 'prior notes and ' + (localReport ? 'local findings' : file ? 'document text' : 'submitted text');
     const allowed = await consent('Send Horizon goal, ' + source + ' (' + input.length + ' input characters) to\n' +
       analyst.label + '\nUp to ' + calls + ' requests. Case has ' + saved.remaining +
@@ -213,7 +233,8 @@ export async function horizon(command: string, arg: string, options: Options): P
       return 'Horizon declined. No request sent.';
     }
     saved.provider = analyst.id;
-    saved.pending ??= { digest, size, offset: 0, text: file ? undefined : input, investigation: investigating || undefined };
+    saved.pending ??= { digest, size, offset: 0, text: file ? undefined : input, investigation: investigating || undefined,
+      watchDigest: watch?.digest };
     let storedBytes = Buffer.byteLength(JSON.stringify(saved));
     const save = (status: Session['status']) => {
       saved.status = status;
@@ -253,6 +274,7 @@ export async function horizon(command: string, arg: string, options: Options): P
       saved.steps.push({ excerpt: part.evidence.slice(0, 360), offset: saved.pending.offset, end: part.end,
         role: part.role, note: reply.note });
       if (part.end === size) {
+        if (saved.pending.watchDigest) saved.lastWatch = { digest: saved.pending.watchDigest, finalSegment: saved.steps.length };
         delete saved.pending;
         save('complete');
         return describe(saved) + '\n' + (investigating ? saved.steps.slice(-3)

@@ -3,7 +3,8 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { resolve } from 'node:path';
 import { acquire, inputPath, sha256, workspaceId, type Consent } from './storage.js';
 import { forgetCase, readCase, writeCase } from './checkpoint.js';
-import { formatDefense, startDetector, type Correlator } from './sentinel.js';
+import { evidenceReference, formatDefense, startDetector, type Correlator, type Finding } from './sentinel.js';
+import { clearMonitorStatus, monitorStatus } from './monitor-state.js';
 
 const chunkSize = 96 * 1024;
 const maxLineBytes = 65536;
@@ -135,13 +136,27 @@ const emptyTotals = () => ({ processed: 0, skipped: 0, duplicate: 0, late: 0, to
 type Totals = ReturnType<typeof emptyTotals>;
 type SavedWatch = {
   version: 1; position: Position; detector: ReturnType<Correlator['snapshot']>;
-  totals: Totals; urgentRef: string;
+  totals: Totals; urgentRef: string; recent?: Finding[];
 };
 type Emit = (text: string) => void | Promise<void>;
+type Worker = { pulse: (waiting: boolean) => Promise<void>; finish: (failed: boolean) => void };
 
-function watchId(file: string) {
+export function watchId(file: string) {
   if (!file || !/\.jsonl$/i.test(file)) throw new Error('Choose a workspace JSONL file.');
   return 'watch-' + sha256(JSON.stringify([workspaceId(), resolve(file)]));
+}
+
+export function preflight(file: string) {
+  closeSync(openLog(file).fd);
+  return watchId(file);
+}
+
+function validFinding(f: Finding) {
+  const kinds = ['repeated-failures', 'multiple-accounts', 'multiple-sources',
+    'success-after-failures', 'success-after-multiple-sources'];
+  return f && kinds.includes(f.kind) && f.priority === (f.kind.startsWith('success-') ? 'urgent' : 'review') &&
+    [f.firstGeneration, f.generation, f.firstLine, f.line, f.count].every(n => count(n) && n > 0) &&
+    Object.keys(f).length === 7;
 }
 
 function loadWatch(id: string) {
@@ -150,12 +165,49 @@ function loadWatch(id: string) {
   if (saved.legacy) throw new Error('Sentinel requires an encrypted watch checkpoint.');
   const data: SavedWatch = JSON.parse(saved.text);
   if (data?.version !== 1 || !data.totals || !data.position || !data.detector ||
+      (data.recent !== undefined && (!Array.isArray(data.recent) || data.recent.length > 50 ||
+        !data.recent.every(validFinding))) ||
       Object.keys(data.totals).length !== Object.keys(emptyTotals()).length ||
       !Object.keys(emptyTotals()).every(key => count(data.totals[key as keyof Totals])) ||
       typeof data.urgentRef !== 'string' || (data.urgentRef &&
       !/^\nUrgent evidence · file \d+ line \d+ and file \d+ line \d+$/.test(data.urgentRef)))
     throw new Error('Invalid Sentinel watch checkpoint.');
   return { data, keyId: saved.keyId };
+}
+
+// Export only counters and line references. The position, device identity,
+// deduplication tokens and checkpoint fingerprint stay on this machine.
+export function watchEvidence(file: string) {
+  const id = watchId(file);
+  const saved = loadWatch(id);
+  if (!saved) throw new Error('No saved watch. Start a persistent or background watch for this log first.');
+  const { position, totals, recent } = saved.data;
+  const findings = [...(recent ?? [])].sort((a,b) => Number(b.priority === 'urgent') - Number(a.priority === 'urgent'));
+  const report = { tool: 'Sentinel saved watch', ...totals, generation: position.generation, findings,
+    omitted: totals.totalFindings - findings.length, actionsTaken: 0 };
+  const digest = sha256(JSON.stringify([id, saved.keyId, position, report]));
+  return { report, digest, position };
+}
+
+export function verifyWatch(file: string, expected: string) {
+  const { digest, position } = watchEvidence(file);
+  if (digest !== expected) return 'Saved evidence changed or belongs to another log.';
+  const { fd, id, size } = openLog(file);
+  try {
+    const length = Math.min(256, size);
+    if (position.id !== id || position.offset !== size ||
+        position.tail !== tailHash(bytes(fd, size - length, length)))
+      return 'The log changed since the last saved position.';
+    if (position.partial || position.oversized) return 'The last log record is unfinished.';
+    return undefined;
+  } finally { closeSync(fd); }
+}
+
+export function watchAlerts(file: string, json = false) {
+  const { report } = watchEvidence(file);
+  if (json) return JSON.stringify(report);
+  return [summary(report, ''), 'Retained findings · ' + report.findings.length + ' shown · ' + report.omitted + ' omitted',
+    ...report.findings.map(evidenceReference), 'Review the original records. No containment actions executed.'].join('\n');
 }
 
 function summary(t: Totals, urgentRef: string) {
@@ -172,28 +224,35 @@ export async function manageWatch(file: string, forget: boolean, consent: Consen
     const saved = loadWatch(id);
     if (!saved) return result('No saved watch for this log.');
     const { totals, position, urgentRef } = saved.data;
-    if (!forget) return json ? JSON.stringify({ generation: position.generation, offset: position.offset, totals, urgentRef })
-      : 'Encrypted watch · file ' + position.generation + ' · byte ' + position.offset + '\n' + summary(totals, urgentRef);
+    if (!forget) {
+      const background = monitorStatus(id);
+      return json ? JSON.stringify({ generation: position.generation, offset: position.offset, totals, urgentRef, background })
+        : 'Encrypted watch · file ' + position.generation + ' · byte ' + position.offset + '\n' + summary(totals, urgentRef) +
+          '\nBackground · ' + background.state + (background.checkedAt ? ' · last check ' + background.checkedAt +
+          ' · deadline ' + background.expiresAt : '');
+    }
     if (!await consent('Delete this Sentinel watch checkpoint and key? The original log will be preserved.'))
       return result('Kept Sentinel watch.');
     signal.throwIfAborted();
+    clearMonitorStatus(id);
     forgetCase(id, false);
     return result('Removed Sentinel watch. Original log preserved.');
   } finally { unlock?.(); }
 }
 
 export async function watchLog(file: string, consent: Consent, signal: AbortSignal,
-    emit: Emit, json = false, persist = false) {
+    emit: Emit, json = false, persist = false, worker?: Worker) {
   if (!file) throw new Error('Usage: defend --watch [--persist] <workspace.jsonl>');
   signal.throwIfAborted();
   const root = workspaceId();
   closeSync(openLog(file).fd);
   const id = persist ? watchId(file) : undefined;
   const unlock = id ? acquire(id, 'Sentinel') : undefined;
+  let failed = true;
   try {
     const saved = id ? loadWatch(id) : undefined;
-    if (id && !saved) {
-      if (!await consent('Save encrypted Sentinel progress, recent ID tokens and counters in your home directory? ' +
+    if (id && !saved && !worker) {
+      if (!await consent('Save encrypted Sentinel progress, recent ID tokens, up to 50 findings and counters in your home directory? ' +
           'Use --watch --persist again to resume this log. No network or background service.'))
         throw new Error('Watch persistence declined.');
       signal.throwIfAborted();
@@ -202,6 +261,7 @@ export async function watchLog(file: string, consent: Consent, signal: AbortSign
     if (root !== workspaceId()) throw new Error('Workspace changed before monitoring began.');
     const cursor = new LogCursor(file, detector);
     const totals = saved?.data.totals ?? emptyTotals();
+    let recent = saved?.data.recent ?? [];
     let urgentRef = saved?.data.urgentRef ?? '';
     let keyId = saved?.keyId;
     if (saved) {
@@ -217,7 +277,7 @@ export async function watchLog(file: string, consent: Consent, signal: AbortSign
     let unsaved = 0;
     const save = () => {
       if (!id || !unsaved) return;
-      const state: SavedWatch = { version: 1, position: cursor.position(), detector: detector.snapshot(), totals, urgentRef };
+      const state: SavedWatch = { version: 1, position: cursor.position(), detector: detector.snapshot(), totals, urgentRef, recent };
       keyId = writeCase(id, JSON.stringify(state), keyId ? 'update' : 'create', keyId);
       unsaved = 0;
     };
@@ -232,6 +292,7 @@ export async function watchLog(file: string, consent: Consent, signal: AbortSign
       else if (batch.resumed) await status('resumed', 'Log available again.');
       if (batch.report) {
         const report = batch.report;
+        if (id && report.findings.length) recent = [...report.findings, ...recent].slice(0, 50);
         for (const key of Object.keys(totals) as (keyof Totals)[]) totals[key] += report[key];
         const urgent = report.findings.find(f => f.priority === 'urgent');
         if (urgent) urgentRef = '\nUrgent evidence · file ' + urgent.firstGeneration + ' line ' +
@@ -240,11 +301,15 @@ export async function watchLog(file: string, consent: Consent, signal: AbortSign
           : 'Watching · file ' + batch.generation + '\n' + summary(totals, urgentRef) + '\n' + formatDefense(report));
       }
       if (id && (batch.advanced || (!keyId && batch.generation))) unsaved++;
-      if (!batch.more || unsaved >= 64 || batch.replaced) save();
+      if (!batch.more || unsaved >= 64 || batch.replaced || (worker && !keyId)) save();
+      if (worker) await worker.pulse(batch.waiting !== undefined);
       try { await wait(batch.more ? 0 : 1000, undefined, { signal }); }
       catch (error) { if (!signal.aborted) throw error; }
     }
     save();
+    failed = false;
     return json ? JSON.stringify({ event: 'stopped', totals }) : 'Sentinel watch stopped.\n' + summary(totals, urgentRef);
-  } finally { unlock?.(); }
+  } finally {
+    try { worker?.finish(failed); } finally { unlock?.(); }
+  }
 }
