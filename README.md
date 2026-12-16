@@ -188,6 +188,7 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 | Check the session | `/health`, `/doctor`, `/scope`, `/mode`. Use `/mode safe` to reduce autonomy for this process. |
 | Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
 | Check exported sign-ins | `/defend <file.jsonl>` runs a verified local rule pack. Use `/defend` to check installation status. |
+| Correlate security events | `/defend --timeline <manifest.json>` matches sign-ins with MFA denials and endpoint alerts. |
 | Monitor new sign-ins | `/defend --watch <file.jsonl>` follows a local export in the foreground. Press Esc to stop. |
 | Monitor after closing the terminal | `/defend --background --hours 8 <file.jsonl>` starts a local worker after approval. Use `/defend --stop <file.jsonl>` to end it early. |
 | Check monitor health and findings | `/defend --watch-status <file.jsonl>` shows the last check and counters. `/defend --alerts <file.jsonl>` shows the retained findings. |
@@ -257,6 +258,14 @@ npm start -- defend examples/defense/auth.jsonl
 ```
 
 The [sample log](examples/defense/auth.jsonl) contains five failed sign-ins followed by a success. Expect two signals, one marked urgent. The report cites evidence lines for human review and takes no containment actions.
+
+To **build an incident timeline** from exported sign-ins, MFA challenges and endpoint alerts, try this local example.
+
+```sh
+npm start -- defend --timeline examples/defense/incident.json
+```
+
+Expect one urgent timeline with UTC timestamps, source line numbers and suggested checks. This command needs no model. For an optional model review in an existing Horizon case, run `/horizon investigate-timeline examples/defense/incident.json`. Review the [input format, coverage limits and synthetic replay](docs/sentinel-horizon.md#correlate-sign-ins-mfa-and-endpoint-events) before using your own exports.
 
 For **continuous monitoring**, use the following command. Sentinel reads the current file from the beginning and follows new, newline-terminated records until you press **Ctrl+C**. Inside Vertex use `/defend --watch examples/defense/auth.jsonl` and press **Esc** to stop. The sample is static. Choose an updating export to see new events.
 

@@ -4,6 +4,7 @@ import { manageWatch, watchAlerts, watchId, watchLog } from './watch.js';
 import { horizon } from './horizon.js';
 import { analyst } from './provider.js';
 import { defend, formatDefense } from './sentinel.js';
+import { formatTimeline, timeline } from './timeline.js';
 import { safeText, type Consent } from './storage.js';
 
 type Request = {
@@ -29,7 +30,7 @@ export async function defenseCommand(name: string, args: string, request: Reques
     while (args.startsWith('--')) {
       const flag = args.split(/\s+/, 1)[0];
       if (!['--watch', '--persist', '--watch-status', '--forget-watch', '--background', '--hours',
-        '--stop', '--alerts'].includes(flag) || flags.has(flag))
+        '--stop', '--alerts', '--timeline'].includes(flag) || flags.has(flag))
         throw new Error('Unknown or repeated Sentinel option.');
       flags.add(flag);
       args = args.slice(flag.length).trim();
@@ -41,6 +42,11 @@ export async function defenseCommand(name: string, args: string, request: Reques
       }
     }
     if (flags.size && baseline !== undefined) throw new Error('Baselines are for one-time analyses only.');
+    if (flags.has('--timeline')) {
+      if (flags.size !== 1 || !args) throw new Error('Use --timeline <manifest.json> by itself.');
+      const report = timeline(path(args), signal);
+      return json ? JSON.stringify(report) : formatTimeline(report);
+    }
     if (flags.size === 1 && flags.has('--alerts')) return watchAlerts(path(args), json);
     if (flags.size === 1 && flags.has('--stop')) return stopMonitor(watchId(path(args)), signal, json);
     if (flags.size === 1 && (flags.has('--watch-status') || flags.has('--forget-watch')))
@@ -61,7 +67,7 @@ export async function defenseCommand(name: string, args: string, request: Reques
   const input = ['review','investigate'].includes(command) ? extractBaseline(value ?? '') : value ?? '';
   if (baseline !== undefined && !['review','investigate'].includes(command))
     throw new Error('Use --baseline with horizon review or investigate.');
-  if (['ask','resume','review','investigate','investigate-watch','file'].includes(command)) request.configure?.();
+  if (['ask','resume','review','investigate','investigate-watch','investigate-timeline','file'].includes(command)) request.configure?.();
   const setting = (name: string) => process.env[name] === undefined ? undefined : Number(process.env[name]);
   const result = await horizon(command, pathArgument(command) ? path(input) : input, {
     consent, signal, progress, baseline, onPause: request.onPause, getAnalyst: () => analyst(),
@@ -73,7 +79,7 @@ export async function defenseCommand(name: string, args: string, request: Reques
 }
 
 function pathArgument(command: string) {
-  return ['review', 'investigate', 'investigate-watch', 'verify-watch', 'resume', 'file'].includes(command);
+  return ['review', 'investigate', 'investigate-watch', 'investigate-timeline', 'verify-watch', 'resume', 'file'].includes(command);
 }
 
 export async function runDefenseCli(name: string, args: string, json: boolean, terminal: boolean, configure: () => void, baseline?: string) {

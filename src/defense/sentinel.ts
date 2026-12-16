@@ -53,23 +53,30 @@ export type Finding = { kind: 'repeated-failures' | 'multiple-accounts' | 'succe
   priority: 'review' | 'urgent'; line: number; firstLine: number; count: number; firstGeneration: number;
   generation: number; recurring?: true };
 
-function parse(line: string, n: number, rules: Rules, generation: number): Event | undefined {
-  if (line.length > 16384) return;
-  let item;
-  try { item = JSON.parse(line); } catch { return; }
-  if (!item || typeof item !== 'object') return;
-  const { timestamp, account, source, eventId, outcome, recordId } = item;
-  const valid = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 && s.length <= 256;
-  if ((recordId !== undefined && !valid(recordId)) || !valid(account) || !valid(source) || !valid(timestamp) ||
-      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(timestamp)) return;
+export const validId = (s: unknown): s is string =>
+  typeof s === 'string' && s.trim().length > 0 && s.length <= 256;
+
+export function eventTime(timestamp: unknown) {
+  if (!validId(timestamp) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(timestamp)) return;
   // Date.parse normalizes impossible calendar dates such as February 30.
   const day = timestamp.slice(0, 10);
   const midnight = Date.parse(day + 'T00:00:00Z');
   if (!Number.isFinite(midnight) || new Date(midnight).toISOString().slice(0, 10) !== day ||
       Number(timestamp.slice(11, 13)) > 23) return;
   const time = Date.parse(timestamp);
+  return Number.isFinite(time) ? time : undefined;
+}
+
+function parse(line: string, n: number, rules: Rules, generation: number): Event | undefined {
+  if (line.length > 16384) return;
+  let item;
+  try { item = JSON.parse(line); } catch { return; }
+  if (!item || typeof item !== 'object') return;
+  const { timestamp, account, source, eventId, outcome, recordId } = item;
+  const time = eventTime(timestamp);
+  if ((recordId !== undefined && !validId(recordId)) || !validId(account) || !validId(source) || time === undefined) return;
   const success = rules.success.includes(eventId ?? outcome);
-  if (!Number.isFinite(time) || (!success && !rules.failed.includes(eventId ?? outcome)) ||
+  if ((!success && !rules.failed.includes(eventId ?? outcome)) ||
       (eventId != null && outcome != null && outcome !== (success ? 'success' : 'failure'))) return;
   return { time, account, source, success, line: n, generation, recordId };
 }

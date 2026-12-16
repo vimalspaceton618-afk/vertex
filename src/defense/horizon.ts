@@ -2,6 +2,7 @@ import { acquire, readInput, sha256, workspaceId, type Consent } from './storage
 import { investigationRoles, mask, type Analyst, type InvestigationRole, type Pause } from './provider.js';
 import { MAX_STATE, readCase, writeCase, forgetCase } from './checkpoint.js';
 import { defend } from './sentinel.js';
+import { timeline, timelineTool } from './timeline.js';
 import { verifyWatch, watchEvidence } from './watch.js';
 
 const MAX_INPUT = 16 * 1024 * 1024;
@@ -24,7 +25,7 @@ type Options = {
   calls?: number; window?: number; caseCalls?: number; baseline?: string;
 };
 
-const usage = 'horizon start <goal> | review <auth.jsonl> | investigate <auth.jsonl> | investigate-watch <log.jsonl> | verify-watch <log.jsonl> | ask <text> | file <notes.txt> | resume [same file] | status | budget <remaining calls> | show [step] | encrypt | forget';
+const usage = 'horizon start <goal> | review <auth.jsonl> | investigate <auth.jsonl> | investigate-timeline <manifest.json> | investigate-watch <log.jsonl> | verify-watch <log.jsonl> | ask <text> | file <notes.txt> | resume [same file] | status | budget <remaining calls> | show [step] | encrypt | forget';
 const validNumber = (n: number, max: number) => Number.isSafeInteger(n) && n >= 0 && n <= max;
 
 function validate(raw: string, workspace: string) {
@@ -106,7 +107,18 @@ function investigation(s: Session, input: string) {
   const index = s.pending!.offset;
   const role = investigationRoles[index];
   const report = JSON.parse(input);
-  const findings = report.findings.slice(0, Math.max(1, Math.floor(s.window / 420)));
+  // Keep individual timelines intact. Their evidence and recommendations vary in size.
+  let count = Math.max(1, Math.floor(s.window / 420));
+  if (report.tool === timelineTool) {
+    let room = s.window - JSON.stringify({ ...report, findings: [] }).length;
+    count = 0;
+    for (const finding of report.findings) {
+      room -= JSON.stringify(finding).length + 1;
+      if (count && room < 0) break;
+      count++;
+    }
+  }
+  const findings = report.findings.slice(0, count);
   const evidence = { ...report, findings, omitted: report.totalFindings - findings.length };
   const reviews = index === 2 ? s.steps.slice(-2).map(step => ({
     role: step.role, note: step.note.slice(0, Math.floor(s.window / 4))
@@ -127,7 +139,7 @@ export async function horizon(command: string, arg: string, options: Options): P
   signal.throwIfAborted();
   const workspace = workspaceId();
   const readOnly = ['show','status','verify-watch'].includes(command);
-  if (!['start', 'ask', 'file', 'review', 'investigate', 'investigate-watch', 'verify-watch', 'resume',
+  if (!['start', 'ask', 'file', 'review', 'investigate', 'investigate-watch', 'investigate-timeline', 'verify-watch', 'resume',
     'status', 'budget', 'show', 'encrypt', 'forget'].includes(command)) return usage;
   const unlock = readOnly ? undefined : acquire(workspace);
   try {
@@ -203,10 +215,12 @@ export async function horizon(command: string, arg: string, options: Options): P
     if (file && !arg) throw new Error('Supply the same workspace-relative .txt, .md or .jsonl document.');
     if (!file && command === 'resume' && arg) throw new Error('Use resume with no arguments for submitted text.');
     const watch = command === 'investigate-watch' ? watchEvidence(arg) : undefined;
-    const investigating = Boolean(watch) || command === 'investigate' || saved.pending?.investigation === true;
+    const isTimeline = command === 'investigate-timeline';
+    const investigating = isTimeline || Boolean(watch) || command === 'investigate' || saved.pending?.investigation === true;
     const localReport = command === 'review' || command === 'investigate';
     if (localReport && !arg) throw new Error('Select a workspace sign-in JSONL file.');
     const input = watch ? JSON.stringify(watch.report)
+      : isTimeline ? JSON.stringify(timeline(arg, signal))
       : file ? mask(readInput(arg, /\.(?:txt|md|jsonl)$/i, MAX_INPUT))
       : localReport ? JSON.stringify(await defend(arg, consent, signal, options.baseline))
       : command === 'resume' ? saved.pending!.text! : mask(arg);
@@ -222,6 +236,8 @@ export async function horizon(command: string, arg: string, options: Options): P
     if (saved.provider && analyst.id !== saved.provider) throw new Error('Restore the original Horizon endpoint and model to continue.');
     const calls = Math.min(saved.remaining, bounded(options.calls, 16, 1, 2048));
     const source = watch || saved.pending?.watchDigest ? 'saved watch findings, counters and role assessments for a three-role review'
+      : investigating && JSON.parse(input).tool === timelineTool
+        ? 'timeline findings with UTC timestamps, line numbers, counters and role assessments'
       : investigating ? 'local findings and role assessments for analysis, independent review and response planning'
       : 'prior notes and ' + (localReport ? 'local findings' : file ? 'document text' : 'submitted text');
     const allowed = await consent('Send Horizon goal, ' + source + ' (' + input.length + ' input characters) to\n' +

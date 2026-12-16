@@ -38,6 +38,63 @@ Supply a workspace-relative UTF-8 `.jsonl` file with one JSON object per line. C
 
 These thresholds are starting values for this rule pack. They need validation against local traffic. Each report shows at most 50 findings with urgent signals first, the omitted count and source line references. It excludes the raw records, accounts, sources and record IDs. No finding establishes compromise or certifies that a system is clean.
 
+### Correlate sign-ins, MFA and endpoint events
+
+Use this one-time command with static, authorized exports. It reads only the selected manifest and logs, runs locally without an installation or model call, and makes no changes to accounts or devices.
+
+```sh
+npm start -- defend --timeline examples/defense/incident.json
+npm --silent start -- defend --timeline examples/defense/incident.json --json
+```
+
+In the terminal UI, run `/defend --timeline examples/defense/incident.json`. The [example](../examples/defense/incident.json) produces **one urgent timeline**. Five failures precede the MFA denial at 12:02:10 UTC, the successful sign-in at 12:02:30 and the endpoint alert at 12:03:10. Check each cited line against its original export. These records are synthetic.
+
+For your own case, create a JSON manifest with `version`, `signin` and either or both of `mfa` and `endpoint`. Paths are relative to the directory where you start Vertex. Use distinct files and keep the exports in a private workspace.
+
+```json
+{
+  "version": 1,
+  "signin": "exports/signins.jsonl",
+  "mfa": "exports/challenges.jsonl",
+  "endpoint": "exports/devices.jsonl"
+}
+```
+
+Use a single identity domain per manifest. Normalize each export to one UTF-8 JSON object per line with `timestamp`, `account`, `source` and the fields below. Use synchronized clocks and a stable device identifier in `source`. A shared public IP may combine unrelated sessions.
+
+| Feed | Values accepted | Example |
+| --- | --- | --- |
+| `signin` | `outcome` of `success` or `failure`, or numeric `eventId` of 4624 or 4625 | [Sign-ins](../examples/defense/auth.jsonl) |
+| `mfa` | `outcome` of `denied` or `approved` | [MFA challenges](../examples/defense/mfa.jsonl) |
+| `endpoint` | `outcome` of `alert` or `normal` | [Endpoint observations](../examples/defense/endpoint.jsonl) |
+
+- The join uses exact, case-sensitive `account` and `source` values. Optional `tenant` and `session` strings must also match, including absence. Use a common session ID across all feeds when possible. Each identifier is a nonblank string of at most 256 characters.
+- Optional `recordId` values are unique within a feed. Repeating the same ID with the same normalized evidence counts once. Conflicting times, identities or outcomes for an ID stop the analysis. Rows without IDs count individually.
+- Use the timestamp and workspace restrictions in [Evidence format](#evidence-format). The manifest is limited to 8 KiB. Each export is limited to 8 MiB, with a combined limit of 16 MiB and 100,000 lines. The sign-in feed needs a valid row. An empty secondary feed is allowed. Check feed counts for incomplete coverage. An entirely malformed feed stops analysis.
+- Timeline analysis runs separately from `--baseline`, sign-in rules and continuous watches. Run `/defend <signins.jsonl>` separately for sign-in patterns that have no corroborating evidence.
+
+#### How to read the timeline
+
+Each successful sign-in can produce one timeline. Sentinel looks back **five minutes** for MFA denials and ahead **ten minutes** for endpoint alerts. Both boundaries count. A denial or an alert is enough to create a timeline. Each denial goes to the next matching success, and each alert goes to the latest matching success. When timestamps tie, MFA comes first, then sign-ins, then endpoint events. Within each feed, line order breaks ties.
+
+An endpoint alert always makes a matching timeline urgent. A denial followed by a strictly later approval before or at the sign-in can move the timeline to **review** only when a session ID matches, no endpoint alert is linked and no rows were skipped. Verify that retry with the owner. An approval alone cannot establish intent.
+
+The output shows up to 20 timelines, urgent first and newest sign-in first within each priority. It keeps totals, an omitted count, the first and last lines for repeated failures, denials and alerts, and the last associated MFA approval. Review the separate counts and up to three recent unmatched examples per secondary feed, even when the timeline count is zero. Preserve the source files. Line numbers only refer to the exports you analyzed.
+
+To request a three-role review in an existing Horizon case, use `/horizon investigate-timeline examples/defense/incident.json`. The approval covers the case goal, UTC timestamps, event types, line numbers, counts, recommendations and role assessments. The generated report excludes raw rows, paths, identifiers and free text from the logs. Timing and the user-written goal can still be sensitive. A resumed investigation uses the frozen report. Start another review to include later changes.
+
+#### Synthetic priority replay
+
+After building, run `node scripts/bench-timeline.mjs`. The replay labels eight scenarios as urgent and eight as routine. It tests the same scenarios three ways and prints each mismatch. It also measures a separate 100,000-row batch including local reads, parsing, sorting, correlation and report generation.
+
+| Escalation rule | Urgent cases escalated | Routine cases escalated | Urgent cases missed |
+| --- | ---: | ---: | ---: |
+| Existing sign-in detector, urgent findings | 2 of 8 | 1 of 8 | 6 of 8 |
+| Escalate every correlated timeline | 6 of 8 | 3 of 8 | 2 of 8 |
+| Escalate urgent timelines | 5 of 8 | 1 of 8 | 3 of 8 |
+
+One missed urgent case resembled a legitimate retry and remained visible for review. Another had only sign-in evidence. The third had an unmatched endpoint alert. One benign endpoint alert was escalated. The scenarios deliberately include identical records with different labels. These results illustrate the tradeoff in this fixture set. Measure performance on reviewed local data before using priority for operational decisions.
+
 ### Compare with reviewed history
 
 For a one-time analysis, choose an earlier export from the same identity domain that a human has reviewed. Both files use the format above. Example commands in Vertex follow.
@@ -149,6 +206,7 @@ Use a trusted directory. Inside the Vertex terminal, try the following commands 
 | `start <goal>` | Create one local case for the current working directory. No model request. |
 | `review <log.jsonl>` | Run Sentinel locally and submit the derived report after a separate approval. Raw sign-in records stay local. |
 | `investigate <log.jsonl>` | Run an evidence analysis, an independent review and a response plan using derived findings. |
+| `investigate-timeline <manifest.json>` | Review a frozen multi-source timeline report after approval. |
 | `investigate-watch <log.jsonl>` | Review the retained findings and aggregate counters in an encrypted checkpoint. This works with a stopped watch. |
 | `verify-watch <log.jsonl>` | Compare the last completed watch review to the saved evidence and current log position locally. No provider request. |
 | `budget <number>` | Set the remaining request allowance for this case after confirmation. Zero pauses new requests. |

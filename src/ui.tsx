@@ -90,8 +90,8 @@ const COMMANDS = [
   { name: '/safe-sandbox', desc: 'Run safety research command in Docker' },
   { name: '/audit', desc: 'Run security audit on path' },
   { name: '/triage', desc: 'Analyze pasted incident evidence without tools' },
-  { name: '/defend', desc: 'Local sign-ins, --background, --watch-status, --alerts or --stop' },
-  { name: '/horizon', desc: 'Case review, investigate-watch, verify-watch, budget and resume' },
+  { name: '/defend', desc: 'Local sign-ins, --timeline, --background, --watch-status, --alerts or --stop' },
+  { name: '/horizon', desc: 'Case review, investigate-timeline, investigate-watch, verify-watch, budget and resume' },
   { name: '/nyx', desc: 'Run NyxAgent security operations' },
   { name: '/phantom', desc: 'Run PhantomAgent red-team workflow' },
   { name: '/sentinel', desc: 'Run SentinelAgent defense workflow' },
@@ -526,7 +526,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     if (defense) {
       const name = defense[1].toLowerCase();
       const args = defense[2] ?? '';
-      const label = name === 'defend' ? '/defend' : '/horizon ' + (args.match(/^[a-z-]+/i)?.[0].slice(0, 18) ?? 'status');
+      const label = name === 'defend' ? '/defend' : '/horizon ' + (args.match(/^[a-z-]+/i)?.[0].slice(0, 20) ?? 'status');
       runImmediateTask(label, async (signal, progress) => {
         const { defenseCommand } = await import('./defense/commands.js');
         return defenseCommand(name, args, { signal, progress, consent: message => {
