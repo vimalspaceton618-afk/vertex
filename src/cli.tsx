@@ -121,15 +121,19 @@ for (const [name, description] of [
 ] as const) {
   const command = program.command(name)
     .option('--baseline <file>', 'Compare a one-time sign-in review with a reviewed historical JSONL file');
-  if (name === 'defend') command.option('--watch', 'Follow a local JSONL file until interrupted')
+  if (name === 'defend') command.option('--watch', 'Follow a local log or --timeline manifest until interrupted')
     .option('--timeline', 'Correlate sign-in, MFA and endpoint exports from a local JSON manifest')
+    .option('--verify', 'Check all export bytes against the saved --timeline revision')
+    .option('--incidents <page>', 'List saved --timeline incident IDs, 50 per page starting at 1')
+    .option('--incident <id>', 'Inspect a verified --timeline incident, for example S6')
+    .option('--plan <id>', 'Review and approve a local containment checklist for a --timeline incident')
     .option('--persist', 'Save and resume encrypted progress with --watch')
     .option('--background', 'Run a local watch after the terminal closes with encrypted recovery')
     .option('--hours <number>', 'Background time limit in hours, 1 to 168 (default 24)')
     .option('--alerts', 'Show retained findings from the encrypted watch')
     .option('--stop', 'Stop the background watch for this log and retain progress')
-    .option('--watch-status', 'Show saved progress for this JSONL file')
-    .option('--forget-watch', 'Ask to delete saved progress for this JSONL file');
+    .option('--watch-status', 'Show saved progress for the log or timeline')
+    .option('--forget-watch', 'Ask to delete saved progress for the log or timeline');
   command.description(description)
     .argument('[args...]', name === 'defend' ? 'Workspace-relative JSONL file or timeline manifest' : 'Action and optional text or path')
     .action(async (args: string[]) => {
@@ -147,7 +151,19 @@ for (const [name, description] of [
         process.exitCode = 1;
         return;
       }
-      const input = [opts.timeline && '--timeline', opts.watch && '--watch', opts.persist && '--persist', opts.watchStatus && '--watch-status',
+      if (opts.incidents !== undefined && !/^[1-9]\d{0,3}$/.test(opts.incidents)) {
+        process.stderr.write('Use --incidents with a positive page number.\n');
+        process.exitCode = 1;
+        return;
+      }
+      if ([opts.incident, opts.plan].some(id => id !== undefined && !/^S[1-9]\d{0,5}$/.test(id))) {
+        process.stderr.write('Use an incident ID such as S6.\n');
+        process.exitCode = 1;
+        return;
+      }
+      const input = [opts.timeline && '--timeline', opts.verify && '--verify', opts.incidents && '--incidents ' + opts.incidents,
+        opts.incident && '--incident ' + opts.incident,
+        opts.plan && '--plan ' + opts.plan, opts.watch && '--watch', opts.persist && '--persist', opts.watchStatus && '--watch-status',
         opts.background && '--background', opts.hours && '--hours ' + opts.hours, opts.alerts && '--alerts', opts.stop && '--stop',
         opts.forgetWatch && '--forget-watch', ...args].filter(Boolean).join(' ');
       await runDefenseCli(name, input, Boolean(flags.json), approvalTerminal, () => ConfigManager.init(), opts.baseline);

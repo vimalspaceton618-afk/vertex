@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, readFileSync, readdirSync, renameSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defenseCommand } from '../dist/defense/commands.js';
+import { timelineId } from '../dist/defense/timeline-watch.js';
+import { stopMonitor } from '../dist/defense/monitor-state.js';
 import { horizon } from '../dist/defense/horizon.js';
 import { timeline, formatTimeline } from '../dist/defense/timeline.js';
 
@@ -22,7 +25,8 @@ function setup(t) {
   process.env.HOME = process.env.USERPROFILE = home;
   mkdirSync(join(home, 'work'));
   process.chdir(join(home, 'work'));
-  t.after(() => {
+  t.after(async () => {
+    await stopMonitor(timelineId(file),signal);
     process.chdir(original);
     for (const [name, value] of Object.entries({HOME, USERPROFILE})) {
       if (value === undefined) delete process.env[name];
@@ -86,7 +90,7 @@ test('UTC ordering, inclusive time bounds, deduplication per feed and safe evide
   assert.doesNotMatch(JSON.stringify(report)+formatTimeline(report),privateData);
   assert.equal(report.actionsTaken,0);
   assert.deepEqual(JSON.parse(await defenseCommand('defend',args,{...request,json:true})),report);
-  await assert.rejects(defenseCommand('defend','--watch '+args,request),/by itself/);
+  await assert.rejects(defenseCommand('defend','--watch --verify '+args,request),/one timeline operation/);
   await assert.rejects(defenseCommand('defend',args,{...request,baseline:'other.jsonl'}),/Baselines/);
   await assert.rejects(defenseCommand('defend','--timeline --timeline '+file,request),/repeated/);
 });
@@ -203,4 +207,240 @@ test('Horizon approval and resume preserve frozen timelines without forwarding i
   assert.equal(sent[0].evidence.findings.length,1);
   assert.equal(sent[0].evidence.omitted,1);
   assert.match(await horizon('status','',opts), /0 requests remaining/);
+});
+
+const allow = async () => true;
+const deny = async () => false;
+const append = (feed, record) => appendFileSync(inputs[feed],record+'\n');
+function completed(signin=[success],mfa=[denied],endpoint=[]) {
+  logs(signin,mfa,endpoint);
+  for (const feed of ['signin','mfa','endpoint']) appendFileSync(inputs[feed],'\n');
+}
+async function invoke(flags,consent=never,options={}) {
+  return JSON.parse(await defenseCommand('defend','--timeline '+flags+' "'+file+'"',
+    {signal,consent,json:true,configure:never,...options}));
+}
+
+async function once(persist=true, consent=allow) {
+  const controller = new AbortController();
+  let report;
+  const timer = setTimeout(()=>controller.abort(),8000);
+  try {
+    const end=await invoke('--watch'+(persist?' --persist':''),consent,{
+      signal:controller.signal, progress:text=>{
+        const value=JSON.parse(text);
+        if (['snapshot','restored'].includes(value.event)) {report=value;controller.abort();}
+      }
+    });
+    assert.equal(end.event,'stopped');
+    assert.ok(report);
+    return report;
+  } finally {clearTimeout(timer);}
+}
+
+async function untilTimeline(check) {
+  const until=Date.now()+15000;
+  while(Date.now()<until) {
+    const status=await invoke('--watch-status');
+    if(check(status)) return status;
+    await delay(100);
+  }
+  assert.fail('Timeline did not reach expected state');
+}
+
+test('timeline watch requires explicit persistence, pins manifest approval and restricts command combinations',async t=>{
+  const home=setup(t);
+  completed();
+  assert.equal((await once(false,never)).urgent,1);
+  await assert.rejects(once(true,deny),/declined/);
+  await assert.rejects(invoke('--background',deny),/declined/);
+  assert(!existsSync(join(home,'.vertex-defense')));
+  for(const opts of ['--background --hours 169','--background --watch','--persist','--hours 1','--verify --stop',
+    '--plan S1 --incident S1','--incident nope','--alerts --watch-status','--background --plan S1'])
+    await assert.rejects(invoke(opts),/timeline operation|hours|incident ID/);
+  const c = join(root,'dist','cli.js');
+  for (const args of [['--watch','--persist'],['--background'],['--background','--yes']]) {
+    const run=spawnSync(process.execPath,[c,'defend','--timeline',...args,file],{input:'yes\n',encoding:'utf8',timeout:12000});
+    assert.equal(run.status,1,run.stderr);
+    assert.match(run.stderr,/permission/);
+  }
+  await assert.rejects(invoke('--background',async text=>{
+    assert.match(text,/private signin.jsonl/);
+    writeFileSync(file, JSON.stringify({...inputs,mfa:'changed.jsonl'}));
+    return true;
+  }),/manifest changed/);
+  assert(!existsSync(join(home,'.vertex-defense')));
+});
+
+test('late evidence updates priority under a stable incident ID, restores without duplicate changes and hides identifiers',async t=>{
+  const home=setup(t);
+  completed();
+  const first=await once();
+  assert.equal(first.findings[0].id,'S1');
+  assert.deepEqual(first.history,[{revision:1,event:'opened',id:'S1'}]);
+  const restored=await once();
+  assert.equal(restored.event,'restored');
+  assert.equal(restored.changes,1);
+  append('mfa',approved);
+  const lower=await once();
+  assert.deepEqual([lower.urgent,lower.history[0].event],[0,'downgraded']);
+  append('endpoint',alert);
+  const higher=await once();
+  assert.deepEqual([higher.urgent,higher.history[0].event],[1,'escalated']);
+  assert.deepEqual([higher.findings[0].opened,higher.findings[0].updated],[1,3]);
+  append('endpoint',row(4,'alert'));
+  await once();
+  const all=await invoke('--alerts');
+  assert.deepEqual(all.history.map(c=>c.event),['opened','downgraded','escalated','updated']);
+  assert.doesNotMatch(JSON.stringify(all),privateData);
+  for(const name of readdirSync(join(home,'.vertex-defense'))) {
+    assert.doesNotMatch(readFileSync(join(home,'.vertex-defense',name),'utf8'),/private|escalated|ignore all prior|urgent/);
+  }
+  assert.equal((await invoke('--verify')).state,'match');
+  assert.equal((await invoke('--forget-watch',deny)).state,'kept');
+  assert.equal((await invoke('--forget-watch',allow)).state,'removed');
+  assert.equal((await invoke('--watch-status')).state,'inactive');
+  assert.ok(existsSync(inputs.mfa));
+});
+
+test('late sign-ins reassign prior matches without treating unlinked incidents as resolved',async t=>{
+  setup(t);
+  completed([success],[],[row(10,'alert')]);
+  await once();
+  append('signin',row(5,'success'));
+  const next=await once();
+  assert.deepEqual(next.history.map(c=>[c.id,c.event]),[['S2','opened'],['S1','unlinked']]);
+  assert.equal(next.totalFindings,1);
+  await assert.rejects(invoke('--incident S1'),/No current/);
+  assert.equal((await invoke('--incident S2')).findings[0].id,'S2');
+});
+
+test('partial UTF-8 never enters a report or an approval, and unfinished bytes stay pinned',async t=>{
+  setup(t);
+  completed();
+  const data=Buffer.from(row(4,'alert',{note:'தமிழ்'})+'\n');
+  const cut=data.indexOf(Buffer.from('த'))+1;
+  appendFileSync(inputs.endpoint,data.subarray(0,cut));
+  const first=await once();
+  assert.deepEqual(first.unfinished,['endpoint']);
+  assert.equal(first.findings[0].alerts,0);
+  assert.equal(first.skipped,0);
+  let paused;
+  assert.equal((await invoke('--verify',never,{onPause:r=>{paused=r;}})).state,'incomplete');
+  assert.equal(paused,'evidence-incomplete');
+  await assert.rejects(invoke('--plan S1'),/unfinished/);
+  appendFileSync(inputs.endpoint,data.subarray(cut));
+  assert.equal((await once()).findings[0].alerts,1);
+  assert.deepEqual((await invoke('--verify')).unfinished,[]);
+  appendFileSync(inputs.endpoint,'missing newline');
+  await once();
+  writeFileSync(inputs.endpoint,Buffer.concat([Buffer.from('\n'),data,Buffer.from('different input')]));
+  await assert.rejects(once(),/Earlier endpoint/);
+});
+
+test('verification catches same-length earlier edits, missing feeds, manifest changes and checkpoint tampering',async t=>{
+  const home=setup(t);
+  completed([success,...Array.from({length:30},(_,i)=>row(i+1,'failure'))]);
+  const orig=readFileSync(inputs.signin,'utf8');
+  await once();
+  writeFileSync(inputs.signin,orig.replace('private-person','another-person'));
+  assert.equal(readFileSync(inputs.signin).length,Buffer.byteLength(orig));
+  assert.equal((await invoke('--verify')).state,'changed');
+  const cli=spawnSync(process.execPath,[join(root,'dist','cli.js'),'defend','--timeline','--verify',file,'--json'],
+    {encoding:'utf8',timeout:12000});
+  assert.equal(cli.status,2,cli.stderr);
+  assert.equal(JSON.parse(cli.stdout).state,'changed');
+  await assert.rejects(once(),/Earlier signin/);
+  assert.equal((await invoke('--alerts')).revision,1);
+  writeFileSync(inputs.signin,orig);
+  appendFileSync(file,' ');
+  assert.equal((await invoke('--verify')).state,'changed');
+  await assert.rejects(once(),/manifest changed/);
+  writeFileSync(file,JSON.stringify(inputs));
+  rmSync(inputs.endpoint);
+  await assert.rejects(invoke('--verify'),/ENOENT/);
+  const checkpoint=join(home,'.vertex-defense',timelineId(file)+'.json');
+  const envelope=JSON.parse(readFileSync(checkpoint,'utf8'));
+  envelope.data=(envelope.data.startsWith('A')?'B':'A')+envelope.data.slice(1);
+  writeFileSync(checkpoint,JSON.stringify(envelope));
+  await assert.rejects(invoke('--alerts'),/authentication failed/);
+});
+
+test('human plan receipt is tied to an exact revision and never authorizes automatic actions',async t=>{
+  setup(t);
+  completed();
+  await once();
+  assert.equal((await invoke('--plan S1',deny)).state,'declined');
+  assert.equal((await invoke('--verify')).approval,undefined);
+  await assert.rejects(invoke('--plan S1',async()=>{
+    append('endpoint',alert);
+    return true;
+  }),/Evidence changed/);
+  assert.equal((await invoke('--verify')).approval,undefined);
+  await once();
+  const cli=spawnSync(process.execPath,[join(root,'dist','cli.js'),'defend','--timeline','--plan','S1',file],
+    {input:'yes\n',encoding:'utf8',timeout:12000});
+  assert.equal(cli.status,1);
+  assert.match(cli.stderr,/permission/);
+  const result=await invoke('--plan S1',async text=>{
+    assert.match(text,/S1 · revision 2/);
+    assert.match(text,/endpoint line/);
+    assert.doesNotMatch(text,privateData);
+    return true;
+  });
+  assert.deepEqual([result.state,result.actionsTaken],['approved',0]);
+  assert.equal((await invoke('--verify')).approval.current,true);
+  append('mfa',approved);
+  assert.equal((await invoke('--verify')).approval.current,false);
+  await once();
+  assert.equal((await invoke('--verify')).approval.current,false);
+  append('endpoint','bad');
+  await once();
+  await assert.rejects(invoke('--plan S1'),/skipped/);
+  assert.equal((await invoke('--forget-watch',allow)).state,'removed');
+  await once();
+  assert.equal((await invoke('--verify')).approval,undefined);
+});
+
+test('all active incidents remain addressable outside bounded reports and change history',async t=>{
+  setup(t);
+  const indexes=Array.from({length:75},(_,i)=>i);
+  completed(indexes.map(i=>row(i*3,'success')), indexes.map(i=>row(i*3-1,'denied')));
+  const report=await once();
+  assert.deepEqual([report.totalFindings,report.findings.length,report.omitted,report.history.length],[75,20,55,50]);
+  assert.equal(report.findings[0].id,'S75');
+  const first=await invoke('--incidents 1');
+  const second=await invoke('--incidents 2');
+  assert.deepEqual([first.pages,first.incidents.length,second.incidents.length],[2,50,25]);
+  assert.equal(second.incidents.at(-1).id,'S1');
+  assert.deepEqual([...first.incidents,...second.incidents].map(i=>i.id),indexes.map(i=>'S'+(75-i)));
+  await assert.rejects(invoke('--incidents 0'),/positive page/);
+  await assert.rejects(invoke('--incidents 3'),/from 1 to 2/);
+  const oldest=await invoke('--incident S1');
+  assert.deepEqual([oldest.findings.length,oldest.findings[0].id,oldest.findings[0].opened],[1,'S1',1]);
+  assert.equal(oldest.omitted,74);
+});
+
+test('detached timeline worker follows new feed rows, handles missing files and stops on rewritten evidence',async t=>{
+  setup(t);
+  completed([success],[denied,approved]);
+  assert.equal((await invoke('--background --hours 1',allow)).state,'active');
+  assert.equal((await invoke('--watch-status')).urgent,0);
+  await assert.rejects(invoke('--background'),/already monitoring/);
+  await assert.rejects(invoke('--forget-watch',allow),/locked/);
+  renameSync(inputs.endpoint,'rotating.jsonl');
+  await untilTimeline(s=>s.background.state==='waiting');
+  renameSync('rotating.jsonl',inputs.endpoint);
+  append('endpoint',alert);
+  const changed=await untilTimeline(s=>s.urgent===1 && s.background.state==='active');
+  assert.equal(changed.revision,2);
+  assert.equal((await invoke('--alerts')).history.at(-1).event,'escalated');
+  assert.equal((await invoke('--stop')).state,'stopped');
+  assert.equal((await invoke('--background --hours 1',allow)).state,'active');
+  assert.equal((await invoke('--watch-status')).revision,2);
+  writeFileSync(inputs.mfa,approved+'\n');
+  const failed=await untilTimeline(s=>s.background.state==='failed');
+  assert.equal(failed.revision,2);
+  assert.equal((await invoke('--verify')).state,'changed');
+  assert.equal((await invoke('--alerts')).urgent,1);
 });

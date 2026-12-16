@@ -4,6 +4,7 @@ import { manageWatch, watchAlerts, watchId, watchLog } from './watch.js';
 import { horizon } from './horizon.js';
 import { analyst } from './provider.js';
 import { defend, formatDefense } from './sentinel.js';
+import { forgetTimeline, listIncidents, reviewIncident, timelineId, timelineStatus, verifyTimeline, watchTimeline } from './timeline-watch.js';
 import { formatTimeline, timeline } from './timeline.js';
 import { safeText, type Consent } from './storage.js';
 
@@ -26,14 +27,25 @@ export async function defenseCommand(name: string, args: string, request: Reques
   if (name === 'defend') {
     args = extractBaseline(args);
     const flags = new Set<string>();
-    let hours = 24;
+    let hours = 24, incident = '', page = 0;
     while (args.startsWith('--')) {
       const flag = args.split(/\s+/, 1)[0];
       if (!['--watch', '--persist', '--watch-status', '--forget-watch', '--background', '--hours',
-        '--stop', '--alerts', '--timeline'].includes(flag) || flags.has(flag))
+        '--stop', '--alerts', '--timeline', '--verify', '--incident', '--incidents', '--plan'].includes(flag) || flags.has(flag))
         throw new Error('Unknown or repeated Sentinel option.');
       flags.add(flag);
       args = args.slice(flag.length).trim();
+      if (flag === '--incident' || flag === '--plan') {
+        incident = args.split(/\s+/, 1)[0];
+        if (!/^S[1-9]\d{0,5}$/.test(incident)) throw new Error('Use an incident ID such as S6.');
+        args = args.slice(incident.length).trim();
+      }
+      if (flag === '--incidents') {
+        const value = args.split(/\s+/, 1)[0];
+        if (!/^[1-9]\d{0,3}$/.test(value)) throw new Error('Use --incidents with a positive page number.');
+        page = Number(value);
+        args = args.slice(value.length).trim();
+      }
       if (flag === '--hours') {
         const value = args.split(/\s+/, 1)[0];
         if (!/^\d{1,3}$/.test(value)) throw new Error('Use --hours with a whole number from 1 to 168.');
@@ -42,11 +54,28 @@ export async function defenseCommand(name: string, args: string, request: Reques
       }
     }
     if (flags.size && baseline !== undefined) throw new Error('Baselines are for one-time analyses only.');
-    if (flags.has('--timeline')) {
-      if (flags.size !== 1 || !args) throw new Error('Use --timeline <manifest.json> by itself.');
-      const report = timeline(path(args), signal);
+    if (flags.delete('--timeline')) {
+      const file = path(args);
+      if (!file) throw new Error('Use --timeline <manifest.json> by itself or with a timeline watch option.');
+      const only = (flag: string) => flags.size === 1 && flags.has(flag);
+      if (only('--stop')) return stopMonitor(timelineId(file), signal, json);
+      if (only('--watch-status') || only('--alerts')) return timelineStatus(file, flags.has('--alerts'), !!json);
+      if (only('--forget-watch')) return forgetTimeline(file, consent, signal, !!json);
+      if (only('--verify')) return verifyTimeline(file, signal, !!json, request.onPause);
+      if (only('--incidents')) return listIncidents(file, page, !!json);
+      if (only('--plan') || only('--incident'))
+        return reviewIncident(file, incident, flags.has('--plan'), consent, signal, !!json);
+      if (only('--background') || (flags.has('--background') && flags.has('--hours') && flags.size === 2))
+        return startBackground(file, hours, consent, signal, json, true);
+      if (only('--watch') || (flags.has('--watch') && flags.has('--persist') && flags.size === 2)) {
+        if (!progress) throw new Error('Watch requires an output stream.');
+        return watchTimeline(file, consent, signal, progress, json, flags.has('--persist'));
+      }
+      if (flags.size) throw new Error('Choose one timeline operation. Use --hours with --background or --persist with --watch.');
+      const report = timeline(file, signal);
       return json ? JSON.stringify(report) : formatTimeline(report);
     }
+    if (flags.has('--verify') || incident || page) throw new Error('Use --timeline with --verify, --incidents, --incident or --plan.');
     if (flags.size === 1 && flags.has('--alerts')) return watchAlerts(path(args), json);
     if (flags.size === 1 && flags.has('--stop')) return stopMonitor(watchId(path(args)), signal, json);
     if (flags.size === 1 && (flags.has('--watch-status') || flags.has('--forget-watch')))

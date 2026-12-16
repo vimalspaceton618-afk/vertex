@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export type Consent = (message: string) => Promise<boolean>;
-export const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+export const sha256 = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 export const workspaceId = () => sha256(realpathSync(process.cwd()));
 export const safeText = (text: string) =>
   text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ' ');
@@ -33,7 +33,9 @@ export function dataPath(name: string, create = false) {
   return join(dir, name);
 }
 
-function readBounded(file: string, max: number, privateFile: boolean) {
+export class InputChanged extends Error {}
+
+function readBytes(file: string, max: number, privateFile: boolean) {
   const before = lstatSync(file);
   if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1 || before.size > max)
     throw new Error('Expected a regular, unlinked file within the size limit.');
@@ -41,18 +43,18 @@ function readBounded(file: string, max: number, privateFile: boolean) {
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.nlink !== 1 || stat.dev !== before.dev || stat.ino !== before.ino || stat.size !== before.size)
-      throw new Error('File changed during inspection.');
+      throw new InputChanged('File changed during inspection.');
     if (privateFile) checkPrivate(stat);
     const buf = Buffer.alloc(stat.size);
     let offset = 0;
     while (offset < buf.length) {
       const n = readSync(fd, buf, offset, buf.length - offset, null);
-      if (n === 0) throw new Error('File changed while reading.');
+      if (n === 0) throw new InputChanged('File changed while reading.');
       offset += n;
     }
     const after = fstatSync(fd);
-    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new Error('File changed while reading.');
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf);
+    if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new InputChanged('File changed while reading.');
+    return buf;
   } finally { closeSync(fd); }
 }
 
@@ -74,12 +76,18 @@ export function inputPath(name: string, extensions: RegExp) {
   return path;
 }
 
+export function readInputBytes(name: string, extensions: RegExp, max: number) {
+  return readBytes(inputPath(name, extensions), max, false);
+}
+
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
 export function readInput(name: string, extensions: RegExp, max: number) {
-  return readBounded(inputPath(name, extensions), max, false).replace(/^\uFEFF/, '');
+  return decoder.decode(readInputBytes(name, extensions, max)).replace(/^\uFEFF/, '');
 }
 
 export function readPrivate(name: string, max: number) {
-  try { return readBounded(dataPath(name), max, true); }
+  try { return decoder.decode(readBytes(dataPath(name), max, true)); }
   catch (e: any) { if (e.code !== 'ENOENT') throw e; }
 }
 

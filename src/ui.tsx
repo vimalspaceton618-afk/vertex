@@ -90,7 +90,7 @@ const COMMANDS = [
   { name: '/safe-sandbox', desc: 'Run safety research command in Docker' },
   { name: '/audit', desc: 'Run security audit on path' },
   { name: '/triage', desc: 'Analyze pasted incident evidence without tools' },
-  { name: '/defend', desc: 'Local sign-ins, --timeline, --background, --watch-status, --alerts or --stop' },
+  { name: '/defend', desc: 'Local sign-ins, --timeline, --watch, --background, --alerts, --verify or --plan' },
   { name: '/horizon', desc: 'Case review, investigate-timeline, investigate-watch, verify-watch, budget and resume' },
   { name: '/nyx', desc: 'Run NyxAgent security operations' },
   { name: '/phantom', desc: 'Run PhantomAgent red-team workflow' },

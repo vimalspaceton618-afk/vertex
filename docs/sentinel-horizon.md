@@ -40,7 +40,7 @@ These thresholds are starting values for this rule pack. They need validation ag
 
 ### Correlate sign-ins, MFA and endpoint events
 
-Use this one-time command with static, authorized exports. It reads only the selected manifest and logs, runs locally without an installation or model call, and makes no changes to accounts or devices.
+Use this one-time command with static, authorized exports. For growing exports, see [Watch a timeline](#watch-a-timeline). It reads only the selected manifest and logs, runs locally without an installation or model call, and makes no changes to accounts or devices.
 
 ```sh
 npm start -- defend --timeline examples/defense/incident.json
@@ -71,7 +71,7 @@ Use a single identity domain per manifest. Normalize each export to one UTF-8 JS
 - The join uses exact, case-sensitive `account` and `source` values. Optional `tenant` and `session` strings must also match, including absence. Use a common session ID across all feeds when possible. Each identifier is a nonblank string of at most 256 characters.
 - Optional `recordId` values are unique within a feed. Repeating the same ID with the same normalized evidence counts once. Conflicting times, identities or outcomes for an ID stop the analysis. Rows without IDs count individually.
 - Use the timestamp and workspace restrictions in [Evidence format](#evidence-format). The manifest is limited to 8 KiB. Each export is limited to 8 MiB, with a combined limit of 16 MiB and 100,000 lines. The sign-in feed needs a valid row. An empty secondary feed is allowed. Check feed counts for incomplete coverage. An entirely malformed feed stops analysis.
-- Timeline analysis runs separately from `--baseline`, sign-in rules and continuous watches. Run `/defend <signins.jsonl>` separately for sign-in patterns that have no corroborating evidence.
+- Timeline analysis runs separately from `--baseline` and the single-file sign-in detector. Run `/defend <signins.jsonl>` separately for sign-in patterns that have no corroborating evidence.
 
 #### How to read the timeline
 
@@ -94,6 +94,46 @@ After building, run `node scripts/bench-timeline.mjs`. The replay labels eight s
 | Escalate urgent timelines | 5 of 8 | 1 of 8 | 3 of 8 |
 
 One missed urgent case resembled a legitimate retry and remained visible for review. Another had only sign-in evidence. The third had an unmatched endpoint alert. One benign endpoint alert was escalated. The scenarios deliberately include identical records with different labels. These results illustrate the tradeoff in this fixture set. Measure performance on reviewed local data before using priority for operational decisions.
+
+### Watch a timeline
+
+Use the [same manifest and normalized feeds](#correlate-sign-ins-mfa-and-endpoint-events) for continuous local monitoring. Start with an existing file for each selected feed. They can be empty. Append newline-terminated records and keep earlier bytes unchanged. The sample files are static.
+
+```sh
+npm start -- defend --timeline --watch examples/defense/incident.json
+```
+
+Stop the foreground watch with **Ctrl+C** or **Esc** in Vertex. Add `--persist` after `--watch` to save encrypted history and resume it on another run. A foreground watch without that option keeps its state in memory.
+
+For a background run, use the following sequence. In the Vertex UI replace `npm start -- defend` with `/defend`. The sample produces one urgent incident with ID `S6`.
+
+```sh
+npm start -- defend --timeline --background --hours 1 examples/defense/incident.json
+npm start -- defend --timeline --watch-status examples/defense/incident.json
+npm start -- defend --timeline --alerts examples/defense/incident.json
+npm start -- defend --timeline --incidents 1 examples/defense/incident.json
+npm start -- defend --timeline --incident S6 examples/defense/incident.json
+npm start -- defend --timeline --verify examples/defense/incident.json
+npm start -- defend --timeline --stop examples/defense/incident.json
+```
+
+Each persistent run shows the feed paths for approval. Background runs always persist and use the existing [worker controls and deadlines](#run-a-background-monitor). The default is 24 hours with a maximum of 168. The worker uses no model or network and installs no boot service. Restart it explicitly after a reboot. Stop the writer before using `--timeline --forget-watch` with the manifest to remove local history, the latest plan receipt and their keys. Original exports are preserved.
+
+#### Review changing evidence
+
+- **Incident IDs** use the sign-in line number within this manifest. `S6` means line 6 of the sign-in feed. A late event can open, update, escalate or downgrade a timeline. An `unlinked` entry means the evidence ceased to match that sign-in, for example after an earlier sign-in arrived late. Check the reassigned records before closing a case.
+- **Saved reports** include the latest 50 changes and up to 20 current findings. Use `--incidents 1`, then subsequent page numbers, to list all current IDs in groups of 50. Compare revision numbers across pages. The order can change when events arrive. `--incident S6` reads the cited records again for that incident, including findings outside the 20 shown.
+- **Verification** recomputes SHA-256 over the entire manifest and every export. It checks the bytes against the encrypted checkpoint, including partial lines. A match says nothing about the truth of the original records. The CLI returns 0 for a match, 2 for changed or incomplete evidence and 1 for an error such as a missing file. A normal append can cause a brief mismatch until the watch catches up. Check `--watch-status` and retry before investigating an unexpected change.
+- **Human approval** starts with `/defend --timeline --plan S6 examples/defense/incident.json`. Inspect the evidence and proposed checklist. Approval replaces the most recent encrypted plan receipt for this manifest. Vertex checks the evidence again after the prompt. Changed, unfinished or skipped records prevent approval. `--verify` marks a previous receipt stale after a revision changes. No account, device or network action runs. An authorized responder must independently verify scope and decide whether to act.
+- **Machine-readable output** uses `--json`. Foreground output contains one object per line. The event is `snapshot`, `restored`, `waiting`, `resumed` or `stopped`. Saved history contains times, counts, line references, incident IDs and fingerprints. Raw log rows, identifiers from the logs and free text are excluded. Keep the encrypted state and separate keys private.
+
+#### Coverage and recovery limits
+
+A watch checks metadata roughly every second and rereads all bytes at least every 30 seconds while idle. Changes trigger a fresh read and event-time correlation across the bounded exports. A continuously changing feed may delay capture until a stable read is possible. A final partial line waits for its newline. Check skipped rows and unmatched alerts even when no timeline appears.
+
+The watcher pins the manifest and verifies the previous byte prefix of each export before accepting an append. It waits for a temporarily missing feed. A changed manifest, rewritten prefix, truncated file, conflicting record ID or exceeded size limit stops the run and leaves the last saved report intact. Preserve the files and investigate the change. To rotate exports, create a separate manifest path and start a new watch. Each set has the same 8 MiB per export, 16 MiB total and 100,000-line limits as the one-time command. History does not carry across manifests.
+
+To measure the cost, build Vertex and run `node scripts/bench-timeline-watch.mjs`. It creates 99,999 synthetic rows, checks that 40,000 incidents survive encrypted restore, then appends the 100,000th event and verifies that exactly one existing incident changed. Each timing covers local analysis and checkpoint handling. Fixture generation and the polling interval are excluded.
 
 ### Compare with reviewed history
 

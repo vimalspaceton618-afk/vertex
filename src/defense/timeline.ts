@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { eventTime, validId } from './sentinel.js';
-import { readInput } from './storage.js';
+import { readInputBytes, sha256 } from './storage.js';
 
 export const timelineTool = 'sentinel-timeline v1';
 const feeds = ['signin', 'mfa', 'endpoint'] as const;
@@ -16,8 +16,11 @@ const before = 300_000, after = 600_000, limit = 20;
 const maxBytes = 16 * 1024 * 1024;
 const invalidManifest = 'Use a version 1 JSON manifest with signin and at least one of mfa or endpoint.';
 
-function manifest(file: string) {
-  const raw = readInput(file, /\.json$/i, 8192);
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+export function timelineManifest(file: string) {
+  const bytes = readInputBytes(file, /\.json$/i, 8192);
+  const raw = decoder.decode(bytes);
   let data;
   try { data = JSON.parse(raw); } catch { throw new Error(invalidManifest); }
   if (data?.version !== 1 || !data.signin || !(data.mfa || data.endpoint) ||
@@ -33,7 +36,17 @@ function manifest(file: string) {
     paths.add(key);
     inputs.push({feed, file});
   }
-  return inputs;
+  return { inputs, digest: sha256(bytes) };
+}
+
+export function timelineFiles(scope: ReturnType<typeof timelineManifest>, signal: AbortSignal) {
+  let remaining = maxBytes;
+  return scope.inputs.map(({feed, file}) => {
+    signal.throwIfAborted();
+    const bytes = readInputBytes(file, /\.jsonl$/i, Math.min(remaining, 8 * 1024 * 1024));
+    remaining -= bytes.length;
+    return {feed, bytes};
+  });
 }
 
 function parse(text: string, feed: Feed, line: number): {event: Event; id?: string} | undefined {
@@ -61,13 +74,12 @@ function parse(text: string, feed: Feed, line: number): {event: Event; id?: stri
   return {event: {feed, line, time, outcome, key, hasSession: session !== undefined}, id: recordId};
 }
 
-function load(file: string, signal: AbortSignal) {
+function load(files: ReturnType<typeof timelineFiles>, watching: boolean) {
   const events: Event[] = [];
-  let remaining = maxBytes, lines = 0;
-  const coverage = manifest(file).map(({feed, file}) => {
-    signal.throwIfAborted();
-    const raw = readInput(file, /\.jsonl$/i, Math.min(remaining, 8 * 1024 * 1024));
-    remaining -= Buffer.byteLength(raw);
+  let lines = 0;
+  const coverage = files.map(({feed, bytes}) => {
+    // A live writer can stop mid-character. Decode only complete records.
+    const raw = decoder.decode(watching ? bytes.subarray(0, bytes.lastIndexOf(10) + 1) : bytes);
     const ids = new Map<string, Event>();
     const stats = {feed, processed: 0, skipped: 0, duplicate: 0};
     let line = 0;
@@ -92,7 +104,7 @@ function load(file: string, signal: AbortSignal) {
       stats.processed++;
       events.push(event);
     }
-    if (!stats.processed && (stats.skipped || feed === 'signin'))
+    if (!watching && !stats.processed && (stats.skipped || feed === 'signin'))
       throw new Error('No valid ' + feed + ' records. Check the timeline format.');
     return stats;
   });
@@ -166,7 +178,13 @@ function finding(anchor: Anchor, priority: 'review' | 'urgent') {
 
 export function timeline(file: string, signal: AbortSignal) {
   signal.throwIfAborted();
-  const {events, coverage} = load(file, signal);
+  return analyzeTimeline(timelineFiles(timelineManifest(file), signal));
+}
+
+export type TimelineChange = (line: number, priority: 'urgent' | 'review', signature: string) => void;
+
+export function analyzeTimeline(files: ReturnType<typeof timelineFiles>, watch?: { observe: TimelineChange; select?: number }) {
+  const {events, coverage} = load(files, !!watch);
   const {anchors, unmatchedDenials, unmatchedAlerts, unmatchedEvidence} = correlate(events);
   const skipped = coverage.reduce((sum, feed) => sum + feed.skipped, 0);
   const urgent: Anchor[] = [], review: Anchor[] = [];
@@ -177,11 +195,21 @@ export function timeline(file: string, signal: AbortSignal) {
     // and a common session reference even to lower a denial's review priority.
     const retry = !alerts.length && !skipped && success.hasSession && approval &&
       approval.time > denials[denials.length - 1].time;
+    if (watch) {
+      // A line remains stable while all earlier bytes are pinned. Track every
+      // incident, even those outside the 20-item display window.
+      const signature = sha256(JSON.stringify([anchor.failures.map(e=>e.line), denials.map(e=>e.line),
+        approval?.line, alerts.map(e=>e.line)]));
+      watch.observe(success.line, retry ? 'review' : 'urgent', signature);
+    }
     (retry ? review : urgent).push(anchor);
   }
-  const findings = urgent.slice(-limit).reverse().map(a => finding(a, 'urgent'));
+  const select = watch?.select;
+  const visible = (list: Anchor[], room: number) => select === undefined
+    ? list.slice(-room).reverse() : list.filter(a => a.success.line === select);
+  const findings = visible(urgent, limit).map(a => finding(a, 'urgent'));
   const room = limit - findings.length;
-  if (room) findings.push(...review.slice(-room).reverse().map(a => finding(a, 'review')));
+  if (room) findings.push(...visible(review, room).map(a => finding(a, 'review')));
   const totalFindings = urgent.length + review.length;
   return {tool: timelineTool, coverage, skipped, successes: anchors.length,
     unmatchedDenials, unmatchedAlerts, unmatchedEvidence,
@@ -199,7 +227,11 @@ function count(n: number, label: string) {
   return n + ' ' + label + (n === 1 ? '' : 's');
 }
 
-export function formatTimeline(report: ReturnType<typeof timeline>) {
+export function incidentLine(f: ReturnType<typeof finding>) {
+  return f.evidence.find(e => e.outcome === 'success')!.line;
+}
+
+export function formatTimeline(report: ReturnType<typeof timeline>, tracked = false) {
   return [report.tool + ' · ' + count(report.successes, 'successful sign-in'),
     ...report.coverage.map(c => c.feed + ' · ' + c.processed + ' accepted · ' + c.skipped + ' skipped · ' + c.duplicate + ' duplicate'),
     'Unmatched · ' + count(report.unmatchedDenials, 'MFA denial') + ' · ' + count(report.unmatchedAlerts, 'endpoint alert'),
@@ -207,7 +239,7 @@ export function formatTimeline(report: ReturnType<typeof timeline>) {
     ...(report.unmatchedEvidence.length ? ['Check these events separately. Showing up to three recent examples per feed.'] : []),
     count(report.totalFindings, 'timeline') + ' · ' + report.urgent + ' urgent · ' + report.omitted + ' omitted',
     ...report.findings.flatMap((f, i) => [
-      '#' + (i + 1) + ' · ' + f.priority + (f.matchedSession ? ' · session matched' : ' · no session ID') +
+      (tracked ? 'S' + incidentLine(f) : '#' + (i + 1)) + ' · ' + f.priority + (f.matchedSession ? ' · session matched' : ' · no session ID') +
         ' · ' + count(f.failures, 'failure') + ' · ' + count(f.denials, 'MFA denial') + ' · ' + count(f.alerts, 'endpoint alert'),
       ...f.evidence.map(formatReference),
       ...f.next.map(note => '  ' + note)

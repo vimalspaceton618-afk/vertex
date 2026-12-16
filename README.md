@@ -189,6 +189,8 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 | Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
 | Check exported sign-ins | `/defend <file.jsonl>` runs a verified local rule pack. Use `/defend` to check installation status. |
 | Correlate security events | `/defend --timeline <manifest.json>` matches sign-ins with MFA denials and endpoint alerts. |
+| Monitor multiple feeds | `/defend --timeline --watch --persist <manifest.json>` saves encrypted incident history. |
+| Review tracked incidents | `/defend --timeline --incidents 1 <manifest.json>` lists IDs. Use `--incident S6` for details or `--verify` to check the exports. |
 | Monitor new sign-ins | `/defend --watch <file.jsonl>` follows a local export in the foreground. Press Esc to stop. |
 | Monitor after closing the terminal | `/defend --background --hours 8 <file.jsonl>` starts a local worker after approval. Use `/defend --stop <file.jsonl>` to end it early. |
 | Check monitor health and findings | `/defend --watch-status <file.jsonl>` shows the last check and counters. `/defend --alerts <file.jsonl>` shows the retained findings. |
@@ -267,7 +269,18 @@ npm start -- defend --timeline examples/defense/incident.json
 
 Expect one urgent timeline with UTC timestamps, source line numbers and suggested checks. This command needs no model. For an optional model review in an existing Horizon case, run `/horizon investigate-timeline examples/defense/incident.json`. Review the [input format, coverage limits and synthetic replay](docs/sentinel-horizon.md#correlate-sign-ins-mfa-and-endpoint-events) before using your own exports.
 
-For **continuous monitoring**, use the following command. Sentinel reads the current file from the beginning and follows new, newline-terminated records until you press **Ctrl+C**. Inside Vertex use `/defend --watch examples/defense/auth.jsonl` and press **Esc** to stop. The sample is static. Choose an updating export to see new events.
+To **monitor the three feeds together**, run the following commands from the same checkout. The sample is static. Approve the local worker only after checking the listed paths.
+
+```sh
+npm start -- defend --timeline --background --hours 1 examples/defense/incident.json
+npm start -- defend --timeline --alerts examples/defense/incident.json
+npm start -- defend --timeline --verify examples/defense/incident.json
+npm start -- defend --timeline --stop examples/defense/incident.json
+```
+
+The watch tracks late evidence and changes in priority under a stable incident ID. The [timeline monitoring guide](docs/sentinel-horizon.md#watch-a-timeline) covers append-only limits, restart behavior and approval of a local response checklist. Any containment action remains with the authorized responder.
+
+For **continuous sign-in monitoring**, use the following command. Sentinel reads the current file from the beginning and follows new, newline-terminated records until you press **Ctrl+C**. Inside Vertex use `/defend --watch examples/defense/auth.jsonl` and press **Esc** to stop. The sample is static. Choose an updating export to see new events.
 
 ```sh
 npm start -- defend --watch examples/defense/auth.jsonl
