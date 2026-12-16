@@ -68,8 +68,21 @@ async function run() {
       await evaluate("document.getElementById('composer-more').click()");
       assert.equal(await evaluate("document.getElementById('computer-use').checkVisibility()"), true);
       await evaluate("document.getElementById('computer-use').click()");
-      await waitFor(() => evaluate(`Array.from(document.getElementById('window-preview-source').options)
-        .some(option => option.textContent === ${JSON.stringify(title)})`), 'fixture in the window picker');
+      // Windows can publish the fixture to the capturer after showInactive().
+      // The picker is a snapshot, so polling the same options cannot see a late window.
+      let nextRefresh = Date.now() + 500;
+      await waitFor(async () => {
+        if (fixture.exitCode !== null || fixture.signalCode !== null) throw new Error('Capture fixture exited early.');
+        const refreshDue = Date.now() >= nextRefresh;
+        if (refreshDue) nextRefresh = Date.now() + 500;
+        return evaluate(`(() => {
+          const options = document.getElementById('window-preview-source').options;
+          if (Array.from(options).some(option => option.textContent === ${JSON.stringify(title)})) return true;
+          const refresh = document.getElementById('window-preview-refresh');
+          if (${refreshDue} && options.length && !refresh.disabled) refresh.click();
+          return false;
+        })()`);
+      }, 'fixture in the window picker');
       const choices = await evaluate(`Array.from(
         document.getElementById('window-preview-source').options, option => option.value).filter(Boolean)`);
       assert.ok(choices.every(id => /^window:\d+:0$/.test(id)), 'The picker must only offer application windows.');
