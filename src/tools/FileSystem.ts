@@ -36,6 +36,10 @@ export class ReadFileTool extends Tool {
 }
 
 export class WriteFileTool extends Tool {
+    constructor(private readonly hooks?: {
+        permitted?: (file: string) => boolean;
+        written: (file: string, content: string) => void;
+    }) { super(); }
     name = "write_file";
     description = "Write one workspace file without a shell. Use overwrite=false for a new report.";
     schema = {
@@ -52,18 +56,22 @@ export class WriteFileTool extends Tool {
     async execute(args: { filePath: string; content: string; overwrite?: boolean }, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal): Promise<string> {
         try {
             const resolvedPath = resolveInsideWorkspace(args.filePath);
+            if (this.hooks?.permitted && !this.hooks.permitted(resolvedPath))
+                return '[FILE WRITE ERROR]: Outside the repair scope or changed since the previous edit.';
             const createOnly = args.overwrite === false;
             const operation = createOnly ? 'create a new file at' : 'create or overwrite the file at';
             if (signal?.aborted || !await requestConfirmation(`Allow VERTEX to ${operation} ${resolvedPath}?`) || signal?.aborted) {
                 return "[OPERATION CANCELLED BY USER]";
             }
-            if (resolveInsideWorkspace(args.filePath) !== resolvedPath) {
+            if (resolveInsideWorkspace(args.filePath) !== resolvedPath ||
+                (this.hooks?.permitted && !this.hooks.permitted(resolvedPath))) {
                 return "[FILE WRITE ERROR]: Destination changed after approval.";
             }
             if (!createOnly) await fs.mkdir(path.dirname(resolvedPath), { recursive: true });
             await fs.writeFile(resolvedPath, args.content, {
                 encoding: 'utf8', flag: createOnly ? 'wx' : 'w'
             });
+            this.hooks?.written(resolvedPath, args.content);
             SharedContext.touchFile(resolvedPath);
             SharedContext.appendAudit({ event: "write_file", filePath: resolvedPath });
             return `Successfully written to ${resolvedPath}`;

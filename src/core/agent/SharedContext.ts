@@ -17,6 +17,7 @@ type SessionContext = {
     lastGitHead?: string;
     lastUserInput?: string;
     lastAssistantOutput?: string;
+    lastProjectCheck?: string;
 };
 
 type WorkflowStepStatus = {
@@ -182,6 +183,7 @@ export class SharedContext {
             if (typeof value !== 'string') return '';
             return JSON.stringify(value.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max));
         };
+        if (session.lastProjectCheck) lines.push('previousCheckOnly=' + safe(session.lastProjectCheck, 400));
         if (session.rollingSummary) lines.push(`rollingSummary=${safe(session.rollingSummary)}`);
         if (session.lastGitHead) lines.push(`lastGitHead=${safe(session.lastGitHead, 120)}`);
         if (session.recentCommands?.length) {

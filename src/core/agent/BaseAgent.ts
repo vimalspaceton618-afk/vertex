@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import * as dotenv from 'dotenv';
+import type { Tool } from '../../tools/Tool.js';
 import { ToolRegistry } from '../../tools/registry.js';
 import { Message } from '../llm.js';
 import { getPluginManager } from '../../plugins/index.js';
@@ -245,6 +246,11 @@ function completionOrder<T>(tasks: Promise<T>[]): Promise<PromiseSettledResult<T
 type AnswerOptions = {
     // Collect a delegated answer while continuing to emit runtime progress.
     onAnswer?: (text: string) => void;
+    // Bind delegation to this turn without cross-talk between daemon clients.
+    delegate?: Tool;
+    stopAfterTools?: () => boolean;
+    maxRounds?: number;
+    timingSignal?: AbortSignal;
 };
 
 export abstract class BaseAgent {
@@ -274,7 +280,9 @@ export abstract class BaseAgent {
     }
 
     public async *run(input: string, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal, options: AnswerOptions = {}): AsyncGenerator<string> {
-        const timing = timingFor(signal);
+        const timing = timingFor(options.timingSignal ?? signal);
+        const lookup = (name: string) => name === 'delegate_task' && options.delegate
+            ? options.delegate : this.registry.getTool(name);
         const clock = promptClock();
         const toolSchemas = this.registry.getToolsSchema();
         const toolsConfig = toolSchemas.length ? { tools: toolSchemas as any } : {};
@@ -286,7 +294,11 @@ export abstract class BaseAgent {
         const defaultIterations = isAutonomous ? 50 : 25;
         const defaultDurationMs = isAutonomous ? 30 * 60 * 1000 : 10 * 60 * 1000;
 
-        const maxIterations = Math.max(1, Math.min(Number(process.env.AUTO_LOOP_MAX_ITERATIONS || defaultIterations), this.maxResearchRounds ?? 100));
+        const configuredIterations = Number(process.env.AUTO_LOOP_MAX_ITERATIONS || defaultIterations);
+        const maxIterations = Math.max(1, Math.min(
+            Number.isFinite(configuredIterations) ? configuredIterations : defaultIterations,
+            this.maxResearchRounds ?? 100, options.maxRounds ?? 100
+        ));
         const configuredMs = Number(process.env.AUTO_LOOP_MAX_DURATION_MS || defaultDurationMs);
         const maxDurationMs = Math.max(1000, Math.min(Number.isFinite(configuredMs) ? configuredMs : defaultDurationMs, 60 * 60 * 1000));
         const deadline = AbortSignal.timeout(Math.ceil(maxDurationMs));
@@ -444,7 +456,7 @@ export abstract class BaseAgent {
                     
                     const toolExecPromises = toolCallsArray.map(async (toolCall) => {
                         const toolName = toolCall.function.name;
-                        const tool = this.registry.getTool(toolName);
+                        const tool = lookup(toolName);
                         if (!tool) {
                             return { id: toolCall.id, name: toolName, resultStr: `[ERROR]: Tool ${toolName} not found.` };
                         }
@@ -490,7 +502,7 @@ export abstract class BaseAgent {
                 } else {
                     const toolCall = toolCallsArray[0];
                     const toolName = toolCall.function.name;
-                    const tool = this.registry.getTool(toolName);
+                    const tool = lookup(toolName);
                     
                     yield `\n\n[${this.name} TOOL]: Executing ${toolName}...\n`;
                     
@@ -519,6 +531,7 @@ export abstract class BaseAgent {
                     this.history.push({ role: 'tool', tool_call_id: toolCall.id, name: toolName, content: resultStr });
                     if (!options.onAnswer) yield `\n[${this.name} TOOL RESULT]: ${resultStr.replace(/\s+/g, ' ').substring(0, 100)}...\n`;
                 }
+                if (options.stopAfterTools?.()) break;
             } else {
                 this.history.push({ role: 'assistant', content: currentResponse });
                 options.onAnswer?.(currentResponse);

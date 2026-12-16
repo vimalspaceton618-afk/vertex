@@ -1,3 +1,4 @@
+import { ToolRegistry } from '../tools/registry.js';
 import { BaseAgent } from '../core/agent/BaseAgent.js';
 import { ReadFileTool, WriteFileTool, DeleteTool, ListDirTool } from '../tools/FileSystem.js';
 import { ShellTool } from '../tools/Shell.js';
@@ -21,6 +22,13 @@ export class DeveloperAgent extends BaseAgent {
                 "Report the actual outcome. Claim a file was saved or a test passed only when its tool result confirms it."
             ].join('\n')
         );
+    }
+
+    trackEdits(write: WriteFileTool, repair = false) {
+        // Repairs retain the task conversation but drop shell, deletion, plugin
+        // and other general-purpose capabilities. Only approved rewrites remain.
+        if (repair) this.registry = new ToolRegistry();
+        this.registry.register(write);
     }
 
     protected setupTools(): void {

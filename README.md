@@ -184,6 +184,7 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 | --- | --- |
 | Add context | `/attach src/cli.tsx` adds a workspace path to the next prompt. Quote paths with spaces. `/detach` clears pending attachments. |
 | Clarify a task | `/grill-me` asks the agent to interview you with up to three questions, one at a time. |
+| Fix and check code | `/code <task>` sends a task directly to the developer, runs project checks with approval and can retry a failed check after a focused repair. |
 | Set a goal | `/goal <task>` asks the agent to work toward an objective within the configured execution limits. |
 | Check the session | `/health`, `/doctor`, `/scope`, `/mode`. Use `/mode safe` to reduce autonomy for this process. |
 | Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
@@ -207,15 +208,19 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 <details>
 <summary>Fix a bug and review the result</summary>
 
-Attach the failing test and the implementation with `/attach`, then send a prompt like this one.
+Start Vertex in the project root. Optionally attach the failing test and implementation with `/attach`, then enter a task.
 
 ```text
-Reproduce the failure with the smallest relevant test. Explain the cause,
-make a focused fix, and rerun that test. Preserve unrelated edits.
-List the files you changed and any checks you could not run.
+/code Trace the failing test, make the smallest source fix and preserve existing tests and unrelated edits.
 ```
 
-In a second terminal at the project root, use `vertex review --stat` to check the scope, then `vertex review` to inspect the patch.
+Vertex selects a check before editing. It looks for a root npm test script, Cargo project, Go module or pytest configuration, in that order. For npm, an existing `test:acceptance` script runs separately after `npm test` succeeds. Approve each command only in a trusted workspace. Tests run locally with your environment.
+
+After a failed check, Vertex can request one repair and rerun the full sequence. Repairs can only rewrite eligible source files already edited in this task. The coding model may receive up to 4,000 characters of failure output. Secret masking is best effort. Set `VERTEX_REPAIR_LIMIT=0` before launch to disable repairs or `2` for a second attempt.
+
+**Passed** means the recorded commands exited successfully. A weak test can still miss a wrong answer. **Failed** means a check failed without a successful repair. **Unverified** means Vertex could not confirm a result, for example after a declined approval, a changed test manifest or edits made only through the shell. Edits remain in the working tree even after failure. Run `vertex review --stat` and `vertex review` to inspect them.
+
+For automation, `vertex --run "/code <task>" --json` reports commands, exit codes, timings and repairs in `verification`. Failed, cancelled or unverified checks set exit code 2. Headless mode declines approval requests by default. `--yes` approves **all** requests, including the initial developer tools. Use it only in an isolated, trusted environment. See the [replay results and limitations](docs/agent-validation-plan.md#verified-coding-replay).
 
 </details>
 
@@ -357,7 +362,7 @@ The CLI runs on Node.js and TypeScript. The [React and Ink terminal](src/ui.tsx)
 | --- | --- |
 | [ExploreAgent](src/agents/ExploreAgent.ts) and [PlanAgent](src/agents/PlanAgent.ts) | Find relevant code and plan changes. |
 | [DeveloperAgent](src/agents/DeveloperAgent.ts) | Implement changes in the workspace. |
-| [QualityAgent](src/agents/QualityAgent.ts) | Check the implementation. Delegated developer tasks request a verification pass by default unless disabled. |
+| [QualityAgent](src/agents/QualityAgent.ts) | Run the selected project checks and record process results for `/code` and developer delegations. Non-code delegations may explicitly skip checks. |
 | [BrowserAgent](src/agents/BrowserAgent.ts) | Search public sources, read pages, and collect references. |
 | [SentinelAgent](src/agents/SentinelAgent.ts) | Review defensive incident evidence, including the tool-free `/triage` path. |
 

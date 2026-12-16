@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import type { Verification } from './core/agent/project-check.js';
 import { once } from 'node:events';
 import { Command } from 'commander';
 import { APP_VERSION } from './version.js';
@@ -407,11 +408,12 @@ async function runHeadless(prompt: string, asJson: boolean, autoApprove: boolean
   const hasText = timingSignal ? (await import('./terminal/conversation.js')).hasPublicText : undefined;
   const timer = timingSignal && new TurnTimer(timingSignal);
   let output = '';
+  const verification: Verification[] = [];
   try {
     const { AgentManager } = await import('./core/agent/AgentManager.js');
     const orchestrator = new AgentManager();
     const confirm = async () => autoApprove;
-    for await (const chunk of orchestrator.delegateTask(routedPrompt, confirm, timingSignal)) {
+    for await (const chunk of orchestrator.delegateTask(routedPrompt, confirm, timingSignal, result => verification.push(result))) {
       output += chunk;
       if (timer?.waitingForText && chunk.trim() && hasText?.(output)) timer.firstText();
       if (!asJson && !process.stdout.write(chunk)) await once(process.stdout, 'drain');
@@ -423,8 +425,10 @@ async function runHeadless(prompt: string, asJson: boolean, autoApprove: boolean
       process.stderr.write(JSON.stringify(timer.snapshot()) + '\n');
     }
   }
+  if (verification.some(check => check.status !== 'passed' && check.status !== 'skipped')) process.exitCode = 2;
   if (asJson) {
-    process.stdout.write(`${JSON.stringify({ prompt, output }, null, 2)}\n`);
+    const result = verification.length ? {prompt, output, verification} : {prompt, output};
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     process.stdout.write('\n');
   }

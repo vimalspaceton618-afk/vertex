@@ -13,6 +13,18 @@ function parseList(value?: string): string[] {
     return value.split(',').map((x) => x.trim()).filter(Boolean);
 }
 
+export function commandPolicyError(command: string): string | undefined {
+    const allowlist = parseList(process.env.COMMAND_ALLOWLIST);
+    const denylist = parseList(process.env.COMMAND_DENYLIST);
+    const lower = command.toLowerCase();
+    if (denylist.some((token) => lower.includes(token.toLowerCase()))) {
+        return `[COMMAND BLOCKED]: Matches denylist policy.`;
+    }
+    if (allowlist.length > 0 && !allowlist.some((token) => lower.includes(token.toLowerCase()))) {
+        return `[COMMAND BLOCKED]: Not in allowlist policy.`;
+    }
+}
+
 function truncateOutput(text: string, limit: number): string {
     if (text.length <= limit) return text;
     return `${text.slice(0, limit)}\n...[output truncated to ${limit} chars]`;
@@ -48,16 +60,9 @@ export class ShellTool extends Tool {
         requestConfirmation: (msg: string) => Promise<boolean>,
         signal?: AbortSignal
     ): Promise<string> {
-        const allowlist = parseList(process.env.COMMAND_ALLOWLIST);
-        const denylist = parseList(process.env.COMMAND_DENYLIST);
         const command = args.command || '';
-        const lower = command.toLowerCase();
-        if (denylist.some((token) => lower.includes(token.toLowerCase()))) {
-            return `[COMMAND BLOCKED]: Matches denylist policy.`;
-        }
-        if (allowlist.length > 0 && !allowlist.some((token) => lower.includes(token.toLowerCase()))) {
-            return `[COMMAND BLOCKED]: Not in allowlist policy.`;
-        }
+        const blocked = commandPolicyError(command);
+        if (blocked) return blocked;
 
         const timeoutMs = Math.max(1000, Math.min(Number(args.timeoutMs || DEFAULT_TIMEOUT_MS), 5 * 60 * 1000));
         let cwd: string;

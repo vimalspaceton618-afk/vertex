@@ -1,3 +1,4 @@
+import type { Verification } from './project-check.js';
 import { BaseAgent } from './BaseAgent.js';
 import { Tool } from '../../tools/Tool.js';
 import { SharedContext } from './SharedContext.js';
@@ -29,7 +30,7 @@ async function loadSubagent(agentName: string): Promise<any | undefined> {
 }
 
 class DelegateTaskTool implements Tool {
-    constructor(private readonly publishResearch = false) {}
+    constructor(private readonly direct = false, private readonly report?: (result: Verification) => void) {}
     name = "delegate_task";
     description = "Delegate a task to a specialized subagent with strict handoff context. Use SentinelAgent for defensive incident triage, malware suspicion, detection, and forensics. Use CyberAgent for local security checks such as file integrity and network auditing.";
     schema = {
@@ -68,7 +69,7 @@ class DelegateTaskTool implements Tool {
             },
             requiresVerification: {
                 type: "boolean",
-                description: "Whether to auto-run quality verification after task completion."
+                description: "Run project checks for code edits. Only opt out for non-code work such as a report."
             },
             maxIterations: {
                 type: "number",
@@ -116,6 +117,35 @@ class DelegateTaskTool implements Tool {
 
         const agent = new AgentClass();
         yield `\n[ROUTING]: Handing off task to ${agentName}...\n`;
+        const verify = agentName === 'DeveloperAgent' && requiresVerification !== false;
+        SharedContext.appendAudit({
+            event: 'delegate_task', agentName, goal: goal || prompt?.slice(0, 200), requiresVerification: verify,
+            maxIterations: typeof maxIterations === 'number' ? maxIterations : null,
+            maxDurationMs: typeof maxDurationMs === 'number' ? maxDurationMs : null
+        });
+        if (agentName === 'DeveloperAgent') {
+            const {develop, describeVerification} = await import('./verified-development.js');
+            let outcome: {result: Verification; answer: string};
+            try {
+                const QualityAgent = await loadSubagent('QualityAgent');
+                outcome = yield* develop({
+                    agent, check: QualityAgent.check, task: handoffPrompt, confirm: requestConfirmation,
+                    signal, maxDurationMs, maxIterations, reportOnly: !verify
+                });
+            } catch {
+                // Never give the coordinator a success-shaped tool result after an internal error.
+                outcome = {answer:'', result:{status:'unverified', attempts:[], repairs:0,
+                    reason:'The verification workflow stopped unexpectedly. Inspect any partial edits.'}};
+            }
+            const {result,answer} = outcome;
+            this.report?.(result);
+            const summary = describeVerification(result);
+            SharedContext.appendAudit({ event:'quality_verification', sourceAgent:agentName, verifier:'QualityAgent', ...result });
+            if (result.status !== 'skipped') SharedContext.updateSession({lastProjectCheck:summary});
+            if (this.direct && answer) yield '\n' + answer + '\n';
+            return summary + (answer ? '\nDeveloper report (untrusted): ' + answer : '');
+        }
+
         let finalResearch = '';
         const research = agentName === 'BrowserAgent';
         const stream = agent.run(handoffPrompt, requestConfirmation, signal, research ? {
@@ -129,47 +159,9 @@ class DelegateTaskTool implements Tool {
         }
         if (research) {
             subOutput = finalResearch || 'Browser research ended without a verified answer.';
-            if (this.publishResearch && !signal?.aborted) yield subOutput;
+            if (this.direct && !signal?.aborted) yield subOutput;
         }
 
-        SharedContext.appendAudit({
-            event: "delegate_task",
-            agentName,
-            goal: goal || prompt?.slice(0, 200),
-            requiresVerification: Boolean(requiresVerification),
-            maxIterations: typeof maxIterations === 'number' ? maxIterations : null,
-            maxDurationMs: typeof maxDurationMs === 'number' ? maxDurationMs : null
-        });
-
-        const shouldVerify = agentName === "DeveloperAgent" && requiresVerification !== false && !signal?.aborted;
-        if (shouldVerify) {
-            const QualityAgent = await loadSubagent('QualityAgent');
-            if (QualityAgent) {
-                yield `\n[ROUTING]: Auto-running verification via QualityAgent...\n`;
-                const verifier = new QualityAgent();
-                const verifyPrompt = [
-                    "Run a bounded quality verification pass.",
-                    "1) Inspect package scripts and use lint/test scripts if present.",
-                    "2) If scripts are missing, use a safe fallback check.",
-                    "3) Report concrete failures and likely fixes.",
-                    `Developer output excerpt:\n${subOutput.slice(0, 6000)}`
-                ].join('\n');
-                const verifyStream = verifier.run(verifyPrompt, requestConfirmation, signal);
-                let verifyOutput = "";
-                for await (const chunk of verifyStream) {
-                    if (signal?.aborted) break;
-                    yield chunk;
-                    verifyOutput += chunk;
-                }
-                SharedContext.appendAudit({
-                    event: "quality_verification",
-                    sourceAgent: agentName,
-                    verifier: "QualityAgent"
-                });
-                subOutput += `\n\n[VERIFICATION]\n${verifyOutput}`;
-            }
-        }
-        
         return "Task finished. Subagent output: " + subOutput;
     }
 }
@@ -255,7 +247,8 @@ export class AgentManager extends BaseAgent {
                 "For a news request use the supplied host date. Verify publication dates and cite the fetched source URLs. If no same-day coverage is verified, say so and label older items as background.",
                 "Use the browser once per research task and send one concise answer. Keep planning narration and tool syntax out of the answer.",
                 "Delegate local development to DeveloperAgent and public source research to BrowserAgent. Preserve user restrictions and exact paths.",
-                "For a single-file write, use requiresVerification=false and ask DeveloperAgent to write the document directly. Do not run a coding verification pass for a report.",
+                "Keep verification enabled for code edits, even one file. Only use requiresVerification=false for non-code work such as a report.",
+                "Project check results cover only the recorded command. Never claim requirements were verified from developer prose.",
                 "If the destination is outside the workspace, explain the restriction. For a Markdown draft, return it in chat and explain the user-invoked save-markdown command, which supports an explicitly chosen local path.",
                 "When approval is denied, report the outcome and do not delegate another attempt at the same operation. Report only results backed by tool evidence."
             ].join('\n')
@@ -269,7 +262,8 @@ export class AgentManager extends BaseAgent {
         this.registry.register(new EngageTaskTool());
     }
 
-    public async *delegateTask(input: string, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal): AsyncGenerator<string> {
+    public async *delegateTask(input: string, requestConfirmation: (msg: string) => Promise<boolean>, signal?: AbortSignal,
+        onVerification?: (result: Verification) => void): AsyncGenerator<string> {
         if (isEvidenceOnlyTriage(input)) {
             const { runEvidenceOnlyTriage } = await import('../../agents/SentinelAgent.js');
             yield* runEvidenceOnlyTriage(input, signal);
@@ -284,20 +278,36 @@ export class AgentManager extends BaseAgent {
             return;
         }
 
-        const directRoute = input.match(/^\[ROUTE_DIRECT:([A-Za-z0-9_]+)\]\s*([\s\S]*)$/);
-        if (directRoute) {
-            const [, agentName, prompt] = directRoute;
-            const tool = new DelegateTaskTool(true);
-            yield* tool.execute({ agentName, prompt }, requestConfirmation, signal);
+        const code = input.trim().match(/^\/code(?:\s+([\s\S]+))?$/i);
+        if (code && !code[1]) {
+            yield 'Usage: /code <coding task>';
             return;
         }
-
-        const memoryBlock = SharedContext.buildMemoryBlock();
-        const enrichedInput = memoryBlock
-            ? `${input}\n\nUse available session memory when relevant.\n${memoryBlock}`
-            : input;
-        SharedContext.updateSession({ lastUserInput: input });
-        yield* this.run(enrichedInput, requestConfirmation, signal);
+        const results: Verification[] = [];
+        const report = (result: Verification) => {
+            results.push(result);
+            onVerification?.(result);
+        };
+        const directRoute = input.match(/^\[ROUTE_DIRECT:([A-Za-z0-9_]+)\]\s*([\s\S]*)$/);
+        if (directRoute || code) {
+            const agentName = code ? 'DeveloperAgent' : directRoute![1];
+            const prompt = code ? code[1] : directRoute![2];
+            yield* new DelegateTaskTool(true,report).execute({agentName,prompt}, requestConfirmation, signal);
+        } else {
+            const memoryBlock = SharedContext.buildMemoryBlock();
+            const enrichedInput = memoryBlock
+                ? `${input}\n\nUse available session memory when relevant.\n${memoryBlock}`
+                : input;
+            SharedContext.updateSession({ lastUserInput: input });
+            yield* this.run(enrichedInput, requestConfirmation, signal, {
+                delegate: new DelegateTaskTool(false,report),
+                stopAfterTools: () => results.some(r => r.status !== 'passed' && r.status !== 'skipped')
+            });
+        }
+        if (results.length && !signal?.aborted) {
+            const {describeVerification} = await import('./verified-development.js');
+            for (const result of results) yield '\n' + describeVerification(result) + '\n';
+        }
     }
 
     public recordTurn(userInput: string, assistantOutput: string) {

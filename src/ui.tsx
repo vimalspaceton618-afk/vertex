@@ -102,6 +102,7 @@ const COMMANDS = [
   { name: '/open', desc: 'Open a URL: /open <url>' },
   { name: '/summarize-url', desc: 'Summarize a URL: /summarize-url <url>' },
   { name: '/screenshot-url', desc: 'Save a URL screenshot' },
+  { name: '/code', desc: 'Edit code, check the project and retry a failed check after a focused repair' },
   { name: '/goal', desc: 'Run a bounded autonomous goal: /goal <task>' },
   { name: '/schedule', desc: 'Schedule a command: /schedule <...>' },
   { name: '/grill-me', desc: 'Interview to clarify task requirements' },
@@ -390,6 +391,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
       }
     };
     try {
+      let checkFailed = false;
       const daemonBody = localOnly ? undefined : serializeDaemonPrompt(routedPrompt);
       const useDaemon = daemonBody !== undefined && await daemonAvailable(controller.signal);
       if (daemonBody !== undefined) timing.probe(useDaemon);
@@ -425,7 +427,9 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
           preview.flush();
           const stopApproval = timing.begin('approvals');
           return requestConfirmation(message, controller.signal).finally(stopApproval);
-        }, controller.signal);
+        }, controller.signal, result => {
+          if (result.status !== 'passed' && result.status !== 'skipped') checkFailed = true;
+        });
         for await (const chunk of stream) {
           if (controller.signal.aborted) break;
           receive(chunk);
@@ -434,7 +438,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
           orchestrator.recordTurn(query, fullText);
         }
       }
-      if (!controller.signal.aborted) setTaskStage('completed');
+      if (!controller.signal.aborted) setTaskStage(checkFailed ? 'failed' : 'completed');
     } catch (error: any) {
       if (currentAbortController.current === controller) {
         if (error.name === 'AbortError' || controller.signal.aborted) {
@@ -535,6 +539,13 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
           return requestConfirmation(message, signal);
         } });
       }, true);
+      return;
+    }
+    if (/^\/code(?:\s|$)/i.test(query)) {
+      // Verification and edits must share the terminal's workspace and approval flow.
+      void runDelegatedStream(query, attachments.length ? promptWithAttachments(query, attachments) : query, true);
+      setAttachments([]);
+      setAttachmentNotice('');
       return;
     }
     if (isEvidenceOnlyTriage(query)) {
