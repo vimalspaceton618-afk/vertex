@@ -35,6 +35,9 @@ test('shared state refuses symlinked state files and does not modify their targe
   const stateDir = path.join(workspace, '.vertex');
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(outside, '{"outside":true}', { mode: 0o644 });
+  // A restrictive umask can turn a requested 0644 into 0600 on creation.
+  // Start wider than the state-file mode so an accidental chmod is observable.
+  fs.chmodSync(outside, 0o644);
   fs.symlinkSync(outside, path.join(stateDir, 'state.json'));
 
   try {
