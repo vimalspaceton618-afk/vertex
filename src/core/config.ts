@@ -1,231 +1,96 @@
-import * as os from 'os';
-import * as path from 'path';
-import * as fs from 'fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import * as fs from 'node:fs';
 import * as dotenv from 'dotenv';
+import { effectiveMode } from './provider-policy.js';
+
+const settings = [
+    'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'BRAIN_ROUTING_MAP', 'LOCAL_BASE_URL', 'LOCAL_API_KEY',
+    'AI_MODEL', 'AI_MODEL_PLAN', 'AI_MODEL_CODE', 'AI_MODEL_FAST', 'LOCAL_MODEL', 'LOCAL_MODEL_PLAN',
+    'LOCAL_MODEL_CODE', 'LOCAL_MODEL_FAST', 'LOCAL_VISION_MODEL', 'AUTONOMY_MODE', 'AUTO_LOOP_MAX_ITERATIONS',
+    'AUTO_LOOP_MAX_DURATION_MS', 'SHELL_TIMEOUT_MS', 'SHELL_MAX_OUTPUT_BYTES', 'COMMAND_ALLOWLIST',
+    'COMMAND_DENYLIST', 'WORKSPACE_ROOT', 'PUPPETEER_EXECUTABLE_PATH', 'VERTEX_PLUGINS_ENABLED', 'VERTEX_PLUGINS_DISABLED'
+];
+const numeric = new Set(['AUTO_LOOP_MAX_ITERATIONS', 'AUTO_LOOP_MAX_DURATION_MS', 'SHELL_TIMEOUT_MS', 'SHELL_MAX_OUTPUT_BYTES']);
+
+function readConfigFile(file: string, label: string, privateFile = false): string | undefined {
+    const before = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!before) return;
+    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1) {
+        throw new Error('Refusing to load ' + label + ' because it is a symbolic link, shared file or not a regular file.');
+    }
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    try {
+        const opened = fs.fstatSync(fd);
+        const after = fs.lstatSync(file);
+        if (!opened.isFile() || opened.nlink !== 1 || !after.isFile() ||
+            [before, after].some(stat => opened.dev !== stat.dev || opened.ino !== stat.ino)) {
+            throw new Error('Refusing to load ' + label + ' because its path changed during inspection.');
+        }
+        if (privateFile && process.platform !== 'win32' && (opened.mode & 0o077)) fs.fchmodSync(fd, 0o600);
+        return fs.readFileSync(fd, 'utf8');
+    } finally {
+        fs.closeSync(fd);
+    }
+}
 
 export class ConfigManager {
     static globalConfigPath = path.join(os.homedir(), '.vertexcli', 'config.json');
-    static defaultConfig() {
-        return {
-            OPENAI_API_KEY: process.env.OPENAI_API_KEY || "",
-            OPENAI_BASE_URL: process.env.OPENAI_BASE_URL || "",
-            BRAIN_MODE: process.env.BRAIN_MODE || "cloud",
-            BRAIN_ROUTING_MAP: process.env.BRAIN_ROUTING_MAP || "",
-            LOCAL_BASE_URL: process.env.LOCAL_BASE_URL || "http://127.0.0.1:11434/v1",
-            LOCAL_API_KEY: process.env.LOCAL_API_KEY || "local-key",
-            AI_MODEL: process.env.AI_MODEL || "",
-            AI_MODEL_PLAN: process.env.AI_MODEL_PLAN || "",
-            AI_MODEL_CODE: process.env.AI_MODEL_CODE || "",
-            AI_MODEL_FAST: process.env.AI_MODEL_FAST || "",
-            LOCAL_MODEL: process.env.LOCAL_MODEL || "",
-            LOCAL_MODEL_PLAN: process.env.LOCAL_MODEL_PLAN || "",
-            LOCAL_MODEL_CODE: process.env.LOCAL_MODEL_CODE || "",
-            LOCAL_MODEL_FAST: process.env.LOCAL_MODEL_FAST || "",
-            AUTONOMY_MODE: process.env.AUTONOMY_MODE || "semi_auto",
-            AUTO_LOOP_MAX_ITERATIONS: process.env.AUTO_LOOP_MAX_ITERATIONS || "8",
-            AUTO_LOOP_MAX_DURATION_MS: process.env.AUTO_LOOP_MAX_DURATION_MS || "120000",
-            SHELL_TIMEOUT_MS: process.env.SHELL_TIMEOUT_MS || "60000",
-            SHELL_MAX_OUTPUT_BYTES: process.env.SHELL_MAX_OUTPUT_BYTES || "16000",
-            COMMAND_ALLOWLIST: process.env.COMMAND_ALLOWLIST || "",
-            COMMAND_DENYLIST: process.env.COMMAND_DENYLIST || "",
-            WORKSPACE_ROOT: process.env.WORKSPACE_ROOT || "",
-            PUPPETEER_EXECUTABLE_PATH: process.env.PUPPETEER_EXECUTABLE_PATH || "",
-            VERTEX_PLUGINS_ENABLED: process.env.VERTEX_PLUGINS_ENABLED || "",
-            VERTEX_PLUGINS_DISABLED: process.env.VERTEX_PLUGINS_DISABLED || ""
-        };
-    }
 
-    static init() {
-        // 1. Load a workspace .env without following symlinks or racing a path swap.
-        // Match dotenv's default precedence: pre-existing process environment wins.
-        const workspaceEnvPath = path.resolve(process.cwd(), '.env');
-        try {
-            const envPathStat = fs.lstatSync(workspaceEnvPath);
-            if (envPathStat.isSymbolicLink() || !envPathStat.isFile()) {
-                throw new Error('Refusing to load workspace .env because it is a symbolic link or not a regular file.');
-            }
-            const noFollow = typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0;
-            const envFd = fs.openSync(workspaceEnvPath, fs.constants.O_RDONLY | noFollow);
-            try {
-                const openedStat = fs.fstatSync(envFd);
-                const currentPathStat = fs.lstatSync(workspaceEnvPath);
-                if (!openedStat.isFile()
-                    || currentPathStat.isSymbolicLink()
-                    || !currentPathStat.isFile()
-                    || currentPathStat.dev !== openedStat.dev
-                    || currentPathStat.ino !== openedStat.ino) {
-                    throw new Error('Refusing to load workspace .env because its path changed during inspection.');
-                }
-                const parsedEnv = dotenv.parse(fs.readFileSync(envFd, 'utf8'));
-                for (const [key, value] of Object.entries(parsedEnv)) {
-                    if (process.env[key] === undefined) process.env[key] = value;
-                }
-            } finally {
-                fs.closeSync(envFd);
-            }
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        }
-
-        // 2. Ensure the config directory is a real, private directory. Inspect before creating
-        // so a pre-existing directory symlink is never traversed by mkdir.
+    private static globalConfig(readOnly: boolean): Record<string, unknown> {
         const dir = path.dirname(this.globalConfigPath);
-        let dirStat: fs.Stats;
-        try {
-            dirStat = fs.lstatSync(dir);
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        let stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+        if (!stat) {
+            if (readOnly) return {};
             try {
-                // The default config directory is a direct child of the user's home directory.
                 fs.mkdirSync(dir, { mode: 0o700 });
-            } catch (createError) {
-                if ((createError as NodeJS.ErrnoException).code !== 'EEXIST') throw createError;
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
             }
-            dirStat = fs.lstatSync(dir);
+            stat = fs.lstatSync(dir);
         }
-        if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
             throw new Error('Refusing to use the global config directory because it is a symbolic link or not a directory.');
         }
-        if (process.platform !== 'win32' && (dirStat.mode & 0o077) !== 0) {
-            fs.chmodSync(dir, 0o700);
-        }
+        if (!readOnly && process.platform !== 'win32' && (stat.mode & 0o077)) fs.chmodSync(dir, 0o700);
 
-        // 3. Never read or write through a pre-existing symlink/non-file config path.
-        let configExists = true;
-        try {
-            const configStat = fs.lstatSync(this.globalConfigPath);
-            if (configStat.isSymbolicLink()) {
-                throw new Error('Refusing to use the global config path because it is a symbolic link.');
-            }
-            if (!configStat.isFile()) {
-                throw new Error('Refusing to use the global config path because it is not a regular file.');
-            }
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-                configExists = false;
-            } else {
-                throw error;
-            }
-        }
-
-        if (!configExists) {
+        // Never copy credentials, models or workspace preferences into the user's
+        // global settings. Existing files are only read, never merged back to disk.
+        let raw = readConfigFile(this.globalConfigPath, 'the global config path', !readOnly);
+        if (raw === undefined) {
+            if (readOnly) return {};
             try {
-                fs.writeFileSync(
-                    this.globalConfigPath,
-                    JSON.stringify(this.defaultConfig(), null, 2),
-                    { encoding: 'utf8', flag: 'wx', mode: 0o600 }
-                );
+                fs.writeFileSync(this.globalConfigPath, '{}\n', { flag: 'wx', mode: 0o600 });
+                return {};
             } catch (error) {
-                // If another process won the create race, inspect its path before using it.
                 if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-                const racedStat = fs.lstatSync(this.globalConfigPath);
-                if (racedStat.isSymbolicLink() || !racedStat.isFile()) {
-                    throw new Error('Refusing to use the global config path after an unsafe concurrent create.');
-                }
-                configExists = true;
+                raw = readConfigFile(this.globalConfigPath, 'the global config path', true);
             }
         }
-
-        if (configExists) {
-            const configStat = fs.lstatSync(this.globalConfigPath);
-            if (configStat.isSymbolicLink() || !configStat.isFile()) {
-                throw new Error('Refusing to use an unsafe global config path.');
-            }
-            if (process.platform !== 'win32') fs.chmodSync(this.globalConfigPath, 0o600);
-            try {
-                const current = JSON.parse(fs.readFileSync(this.globalConfigPath, 'utf-8'));
-                if (current && typeof current === 'object' && !Array.isArray(current)) {
-                    const merged = { ...this.defaultConfig(), ...current };
-                    fs.writeFileSync(this.globalConfigPath, JSON.stringify(merged, null, 2), {
-                        encoding: 'utf8',
-                        mode: 0o600
-                    });
-                }
-            } catch {
-                // Keep an invalid existing file untouched so diagnostics can explain the problem.
-            }
-        }
-
-        // 4. Overwrite run-time environment variables with global config state
         try {
-            const data = JSON.parse(fs.readFileSync(this.globalConfigPath, 'utf-8'));
-            if (data.OPENAI_API_KEY && data.OPENAI_API_KEY.trim() !== '') {
-                process.env.OPENAI_API_KEY = data.OPENAI_API_KEY;
-            }
-            if (data.OPENAI_BASE_URL && data.OPENAI_BASE_URL.trim() !== '') {
-                process.env.OPENAI_BASE_URL = data.OPENAI_BASE_URL;
-            }
-            if (data.BRAIN_MODE && data.BRAIN_MODE.trim() !== '') {
-                process.env.BRAIN_MODE = data.BRAIN_MODE;
-            }
-            if (typeof data.BRAIN_ROUTING_MAP === 'string') {
-                process.env.BRAIN_ROUTING_MAP = data.BRAIN_ROUTING_MAP;
-            }
-            if (data.LOCAL_BASE_URL && data.LOCAL_BASE_URL.trim() !== '') {
-                process.env.LOCAL_BASE_URL = data.LOCAL_BASE_URL;
-            }
-            if (data.LOCAL_API_KEY && data.LOCAL_API_KEY.trim() !== '') {
-                process.env.LOCAL_API_KEY = data.LOCAL_API_KEY;
-            }
-            if (data.AI_MODEL && data.AI_MODEL.trim() !== '') {
-                process.env.AI_MODEL = data.AI_MODEL;
-            }
-            if (data.AI_MODEL_PLAN && data.AI_MODEL_PLAN.trim() !== '') {
-                process.env.AI_MODEL_PLAN = data.AI_MODEL_PLAN;
-            }
-            if (data.AI_MODEL_CODE && data.AI_MODEL_CODE.trim() !== '') {
-                process.env.AI_MODEL_CODE = data.AI_MODEL_CODE;
-            }
-            if (data.AI_MODEL_FAST && data.AI_MODEL_FAST.trim() !== '') {
-                process.env.AI_MODEL_FAST = data.AI_MODEL_FAST;
-            }
-            if (data.LOCAL_MODEL && data.LOCAL_MODEL.trim() !== '') {
-                process.env.LOCAL_MODEL = data.LOCAL_MODEL;
-            }
-            if (data.LOCAL_MODEL_PLAN && data.LOCAL_MODEL_PLAN.trim() !== '') {
-                process.env.LOCAL_MODEL_PLAN = data.LOCAL_MODEL_PLAN;
-            }
-            if (data.LOCAL_MODEL_CODE && data.LOCAL_MODEL_CODE.trim() !== '') {
-                process.env.LOCAL_MODEL_CODE = data.LOCAL_MODEL_CODE;
-            }
-            if (data.LOCAL_MODEL_FAST && data.LOCAL_MODEL_FAST.trim() !== '') {
-                process.env.LOCAL_MODEL_FAST = data.LOCAL_MODEL_FAST;
-            }
-            if (data.AUTONOMY_MODE && data.AUTONOMY_MODE.trim() !== '') {
-                process.env.AUTONOMY_MODE = data.AUTONOMY_MODE;
-            }
-            if (data.AUTO_LOOP_MAX_ITERATIONS && data.AUTO_LOOP_MAX_ITERATIONS.toString().trim() !== '') {
-                process.env.AUTO_LOOP_MAX_ITERATIONS = data.AUTO_LOOP_MAX_ITERATIONS.toString();
-            }
-            if (data.AUTO_LOOP_MAX_DURATION_MS && data.AUTO_LOOP_MAX_DURATION_MS.toString().trim() !== '') {
-                process.env.AUTO_LOOP_MAX_DURATION_MS = data.AUTO_LOOP_MAX_DURATION_MS.toString();
-            }
-            if (data.SHELL_TIMEOUT_MS && data.SHELL_TIMEOUT_MS.toString().trim() !== '') {
-                process.env.SHELL_TIMEOUT_MS = data.SHELL_TIMEOUT_MS.toString();
-            }
-            if (data.SHELL_MAX_OUTPUT_BYTES && data.SHELL_MAX_OUTPUT_BYTES.toString().trim() !== '') {
-                process.env.SHELL_MAX_OUTPUT_BYTES = data.SHELL_MAX_OUTPUT_BYTES.toString();
-            }
-            if (typeof data.COMMAND_ALLOWLIST === 'string') {
-                process.env.COMMAND_ALLOWLIST = data.COMMAND_ALLOWLIST;
-            }
-            if (typeof data.COMMAND_DENYLIST === 'string') {
-                process.env.COMMAND_DENYLIST = data.COMMAND_DENYLIST;
-            }
-            if (data.WORKSPACE_ROOT && data.WORKSPACE_ROOT.trim() !== '') {
-                process.env.VERTEX_WORKSPACE_ROOT = data.WORKSPACE_ROOT.trim();
-            }
-            if (data.PUPPETEER_EXECUTABLE_PATH && data.PUPPETEER_EXECUTABLE_PATH.trim() !== '') {
-                process.env.PUPPETEER_EXECUTABLE_PATH = data.PUPPETEER_EXECUTABLE_PATH.trim();
-            }
-            if (typeof data.VERTEX_PLUGINS_ENABLED === 'string') {
-                process.env.VERTEX_PLUGINS_ENABLED = data.VERTEX_PLUGINS_ENABLED;
-            }
-            if (typeof data.VERTEX_PLUGINS_DISABLED === 'string') {
-                process.env.VERTEX_PLUGINS_DISABLED = data.VERTEX_PLUGINS_DISABLED;
-            }
-        } catch (e) {
-            // Silently fallback to standard env
+            const parsed = JSON.parse(raw ?? '');
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        } catch { /* A damaged config may have contained a routing restriction. */ }
+        throw new Error('Invalid global Vertex configuration. Run vertex doctor and repair config.json before continuing.');
+    }
+
+    static init({ readOnly = false } = {}) {
+        const workspace = dotenv.parse(readConfigFile(path.resolve('.env'), 'workspace .env') ?? '');
+        const saved = this.globalConfig(readOnly);
+        const mode = effectiveMode(saved.BRAIN_MODE, process.env.BRAIN_MODE, workspace.BRAIN_MODE);
+        for (const [key, value] of Object.entries(workspace)) {
+            if (process.env[key] === undefined) process.env[key] = value;
         }
+        // Preserve existing explicit global overrides, including command policies.
+        for (const key of settings) {
+            const value = saved[key];
+            if ((typeof value === 'string' && value.trim()) || (numeric.has(key) && typeof value === 'number')) {
+                process.env[key] = String(value);
+            }
+        }
+        process.env.BRAIN_MODE = mode;
+        if (process.env.WORKSPACE_ROOT?.trim()) process.env.VERTEX_WORKSPACE_ROOT = process.env.WORKSPACE_ROOT.trim();
+        process.env.AUTO_LOOP_MAX_ITERATIONS ||= '8';
+        process.env.AUTO_LOOP_MAX_DURATION_MS ||= '120000';
     }
 }

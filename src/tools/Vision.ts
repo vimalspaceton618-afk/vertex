@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import * as path from 'path';
 import { resolveInsideWorkspace } from './PathSecurity.js';
 import { getClient } from '../core/llm.js';
+import { offlineMode, offlineProvider } from '../core/provider-policy.js';
 
 export class AnalyzeImageTool extends Tool {
     name = "analyze_image";
@@ -60,10 +61,10 @@ export class AnalyzeImageTool extends Tool {
             const base64Image = fileBuffer.toString('base64');
             const dataUrl = `data:${mimeType};base64,${base64Image}`;
 
-            const client = getClient();
+            const client = getClient('Vision');
             
-            // Using gpt-4o as default fallback for vision since many text models don't support it
-            const activeModel = process.env.VISION_MODEL || process.env.AI_MODEL || 'gpt-4o';
+            const activeModel = offlineMode() ? offlineProvider('Vision').model :
+                process.env.VISION_MODEL || process.env.AI_MODEL || 'gpt-4o';
 
             const response = await client.chat.completions.create({
                 model: activeModel,
@@ -86,6 +87,7 @@ export class AnalyzeImageTool extends Tool {
 
             return response.choices[0]?.message?.content || "[VISION API RETURNED NO CONTENT]";
         } catch (error: any) {
+            if (offlineMode()) return '[VISION ERROR]: Check LOCAL_VISION_MODEL and the local provider. Cloud fallback is disabled.';
             // Check for model compatibility errors smoothly
             if (error.message?.includes("does not support image") || error.message?.includes("vision")) {
                 return `[VISION ERROR]: The currently configured AI_MODEL (${process.env.AI_MODEL}) does not support multimodal image input. Please set VISION_MODEL in .env to a vision-capable endpoint (e.g. gpt-4o, claude-3.5-sonnet). Error Details: ${error.message}`;

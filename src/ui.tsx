@@ -13,6 +13,7 @@ import { VertexPet } from './terminal/VertexPet.js';
 import path from 'path';
 import os from 'os';
 import { preparePromptRuntime } from './core/agent/prompt-runtime.js';
+import { offlineMode } from './core/provider-policy.js';
 import { TurnTimer, timingLines } from './core/turn-timing.js';
 import type { AgentManager } from './core/agent/AgentManager.js';
 import { isEvidenceOnlyTriage } from './core/agent/evidence-only-triage.js';
@@ -1328,7 +1329,9 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     <Box flexDirection="column" width={layoutWidth}>
       <Static items={[welcomeBlock, ...committed]}>
         {(h) => h.role === 'welcome' ? (
-          <VertexHeader key={h.id} width={layoutWidth} short={short} model={process.env.AI_MODEL} cwd={process.cwd()} avatar={showPet} />
+          <VertexHeader key={h.id} width={layoutWidth} short={short}
+            model={offlineMode() ? 'Offline · ' + (process.env.LOCAL_MODEL || 'Set LOCAL_MODEL') : process.env.AI_MODEL}
+            cwd={process.cwd()} avatar={showPet} />
         ) : (
           <ConversationMessage key={h.id} role={h.role} content={h.content} streamed={h.streamed} width={layoutWidth} />
         )}
