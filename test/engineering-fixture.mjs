@@ -30,6 +30,12 @@ export async function engineeringCase(scenario, options={}) {
   const testSource = scenario === 'stale' ? check + '\nrequire("fs").appendFileSync("add.cjs"," ");' : check;
   writeFileSync(file('test.cjs'),testSource);
   const scripts = {test:'node test.cjs'};
+  if (scenario==='full') {
+    scripts.typecheck = 'node --version';
+    scripts.lint = 'node --version';
+    scripts.build = 'node build.cjs';
+    writeFileSync(file('build.cjs'), 'process.exit(require("./add.cjs")(5,8)===13?0:1)');
+  }
   if (scenario==='acceptance') {
     scripts['test:acceptance']='node acceptance.cjs';
     writeFileSync(file('acceptance.cjs'), 'process.exit(require("./add.cjs")(5,8)===13?0:1)');
@@ -66,7 +72,7 @@ export async function engineeringCase(scenario, options={}) {
       delta={tool_calls:[write('report.md','Summary of the issue')]};
     } else if (scenario==='manifest') {
       delta={tool_calls:[write('package.json',JSON.stringify({scripts:{test:'node --version'}}))]};
-    } else if (scenario==='overfit' || scenario==='acceptance') {
+    } else if (scenario==='overfit' || scenario==='acceptance' || scenario==='full') {
       delta={tool_calls:[write('add.cjs','module.exports = () => 5;')]};
     } else if (scenario==='no-edit') {
       delta={content:'DEVELOPER_CLAIMED_COMPLETE'};
@@ -86,7 +92,7 @@ export async function engineeringCase(scenario, options={}) {
     ...options.env
   };
   try {
-    const args=[cli,'--run',options.manager ? issue : '/code '+issue,'--json'];
+    const args=[cli,'--run',options.manager ? issue : (options.full ? '/code --full ' : '/code ')+issue,'--json'];
     if (options.approve!==false) args.push('--yes');
     const started=performance.now();
     const child=spawn(process.execPath,args,{cwd:work,env,windowsHide:true,timeout:30000});

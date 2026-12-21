@@ -49,6 +49,9 @@ export function validateDaemonPayload(payload: unknown): DaemonPayloadValidation
     if (typeof prompt !== 'string' || !prompt.trim()) {
         return { ok: false, status: 400, message: 'A non-empty string prompt is required.' };
     }
+    if (/^\s*\/verify(?:\s|$)/i.test(prompt)) {
+        return { ok: false, status: 400, message: 'Run project commands directly in the terminal.' };
+    }
     if (/^\s*\/(?:defend|horizon)(?:\s|$)/i.test(prompt)) {
         return { ok: false, status: 400, message: 'Run defense commands directly in the terminal.' };
     }

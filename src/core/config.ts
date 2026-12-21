@@ -74,9 +74,20 @@ export class ConfigManager {
         throw new Error('Invalid global Vertex configuration. Run vertex doctor and repair config.json before continuing.');
     }
 
-    static init({ readOnly = false } = {}) {
+    static init({ readOnly = false, checksOnly = false } = {}) {
         const workspace = dotenv.parse(readConfigFile(path.resolve('.env'), 'workspace .env') ?? '');
         const saved = this.globalConfig(readOnly);
+        if (checksOnly) {
+            // Standalone project checks do not need provider credentials, plugin
+            // settings, executable overrides or a workspace-root redirect.
+            for (const key of ['COMMAND_ALLOWLIST', 'COMMAND_DENYLIST', 'SHELL_TIMEOUT_MS']) {
+                const value = saved[key];
+                if (typeof value === 'string' && value.trim() || key === 'SHELL_TIMEOUT_MS' && typeof value === 'number')
+                    process.env[key] = String(value);
+                else if (workspace[key] && process.env[key] === undefined) process.env[key] = workspace[key];
+            }
+            return;
+        }
         const mode = effectiveMode(saved.BRAIN_MODE, process.env.BRAIN_MODE, workspace.BRAIN_MODE);
         for (const [key, value] of Object.entries(workspace)) {
             if (process.env[key] === undefined) process.env[key] = value;

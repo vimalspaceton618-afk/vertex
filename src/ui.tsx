@@ -32,6 +32,8 @@ type TurnTiming = { id: string; timer: TurnTimer };
 type HistoryMessage = { id: string; role: 'user' | 'assistant'; content: string; streamed?: boolean };
 const welcomeBlock = { id: 'welcome', role: 'welcome' } as const;
 
+type ImmediateResult = string | {text: string; failed: boolean};
+
 type ConfirmPrompt = { id: number; message: string; resolve: (value: boolean) => void };
 
 function clamp(value: number, min: number, max: number) {
@@ -103,7 +105,8 @@ const COMMANDS = [
   { name: '/open', desc: 'Open a URL: /open <url>' },
   { name: '/summarize-url', desc: 'Summarize a URL: /summarize-url <url>' },
   { name: '/screenshot-url', desc: 'Save a URL screenshot' },
-  { name: '/code', desc: 'Edit code, check the project and retry a failed check after a focused repair' },
+  { name: '/code', desc: 'Edit, test and repair. Add --full for npm typecheck, lint and build' },
+  { name: '/verify', desc: 'Run local checks without a model. Use --plan to preview or --full for more checks' },
   { name: '/goal', desc: 'Run a bounded autonomous goal: /goal <task>' },
   { name: '/schedule', desc: 'Schedule a command: /schedule <...>' },
   { name: '/grill-me', desc: 'Interview to clarify task requirements' },
@@ -463,7 +466,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     }
   };
 
-  const runImmediateTask = (query: string, task: (signal: AbortSignal, progress: (text: string) => void) => Promise<string>, privateTask = false) => {
+  const runImmediateTask = (query: string, task: (signal: AbortSignal, progress: (text: string) => void) => Promise<ImmediateResult>, privateTask = false) => {
     const controller = new AbortController();
     currentAbortController.current = controller;
     setPromptValue('');
@@ -478,9 +481,10 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
           if (!controller.signal.aborted) updateAssistant(assistantId, text);
         });
         if (!controller.signal.aborted) {
-          updateAssistant(assistantId, result);
-          if (!privateTask) orchestratorRef.current?.recordTurn(query, result);
-          setTaskStage('completed');
+          const text = typeof result === 'string' ? result : result.text;
+          updateAssistant(assistantId, text);
+          if (!privateTask) orchestratorRef.current?.recordTurn(query, text);
+          setTaskStage(typeof result !== 'string' && result.failed ? 'failed' : 'completed');
         }
       } catch (error: any) {
         if (!controller.signal.aborted) {
@@ -539,6 +543,22 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
             throw new Error('A real interactive terminal is required for approval.');
           return requestConfirmation(message, signal);
         } });
+      }, true);
+      return;
+    }
+    if (/^\/verify(?:\s|$)/i.test(query)) {
+      const flags = query.toLowerCase().split(/\s+/).slice(1);
+      if (flags.some(flag => !['--plan', '--full'].includes(flag))) {
+        setPromptValue('');
+        appendTurn(query, 'Usage: /verify [--plan] [--full]');
+        return;
+      }
+      runImmediateTask(query, async (signal, progress) => {
+        const { verifyProject, formatChecks } = await import('./engineering/checks.js');
+        const result = await verifyProject({
+          signal, progress, confirm: message => requestConfirmation(message, signal)
+        }, {plan: flags.includes('--plan'), full: flags.includes('--full')});
+        return {text: formatChecks(result), failed: !['passed', 'planned'].includes(result.status)};
       }, true);
       return;
     }
@@ -823,7 +843,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
       const seconds = parseInt(timeArg);
 
       setPromptValue('');
-      if (/^\s*\/(?:defend|horizon)(?:\s|$)/i.test(cmdToRun)) {
+      if (/^\s*\/(?:defend|horizon|verify)(?:\s|$)/i.test(cmdToRun)) {
         appendTurn('/schedule', 'Run this command directly. It cannot be scheduled.');
         return;
       }

@@ -58,6 +58,16 @@ program.command('doctor')
     if (!report.ok) process.exitCode = 1;
   });
 
+program.command('verify')
+  .description('Run the project checks locally without a model. Use --yes for a trusted project in CI.')
+  .option('--plan', 'Show selected checks without executing them')
+  .option('--full', 'Include available npm typecheck, lint and build scripts')
+  .action(async (commandOptions) => {
+    commandHandled = true;
+    const { runVerifyCli } = await import('./engineering/cli.js');
+    await runVerifyCli(program.opts(), approvalTerminal, commandOptions);
+  });
+
 program.command('review')
   .description('Show staged and unstaged Git changes without modifying the repository')
   .argument('[directory]', 'Repository root', process.cwd())
@@ -179,8 +189,8 @@ if (process.argv.length > 2) {
 }
 const options = program.opts();
 
-if (!commandHandled && /^\s*\/(defend|horizon)(?:\s|$)/i.test(options.run ?? '')) {
-  process.stderr.write('Use the dedicated vertex defend or vertex horizon command.\n');
+if (!commandHandled && /^\s*\/(defend|horizon|verify)(?:\s|$)/i.test(options.run ?? '')) {
+  process.stderr.write('Use the dedicated vertex defend, vertex horizon or vertex verify command.\n');
   process.exitCode = 1;
   commandHandled = true;
 }
