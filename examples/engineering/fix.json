@@ -1,0 +1,6 @@
+{
+  "edits": [
+    { "path": "pagination.cjs", "find": "Math.floor(total / size)", "replace": "Math.ceil(total / size)" },
+    { "path": "summary.cjs", "find": "const last = page * size;", "replace": "const last = Math.min(page * size, total);" }
+  ]
+}

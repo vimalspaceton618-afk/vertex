@@ -1,3 +1,4 @@
+import { readResponse } from '../core/provider-response.js';
 import { createPublicAnswer } from '../core/agent/public-answer.js';
 import { safeText, sha256 } from './storage.js';
 
@@ -33,23 +34,6 @@ const instructions = [
   'A recurring finding matches a historical pattern. It still requires verification and cannot establish safety.',
   'Do not claim to have executed actions. Avoid personal data and credentials. Stay under 350 words.'
 ].join(' ');
-
-async function readResponse(response: Response) {
-  if (!response.body) throw new Error('Empty provider response.');
-  const reader = response.body.getReader();
-  let size = 0;
-  const chunks: Buffer[] = [];
-  try {
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > 1024 * 1024) throw new Error('Oversized provider response.');
-      chunks.push(Buffer.from(value));
-    }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } finally { await reader.cancel().catch(() => {}); }
-}
 
 export function analyst(env: NodeJS.ProcessEnv = process.env): Analyst {
   const mode = (env.BRAIN_MODE || 'cloud').trim().toLowerCase();

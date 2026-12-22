@@ -33,6 +33,7 @@ type Options = {
     maxIterations?: number;
     maxDurationMs?: number;
     reportOnly?: boolean;
+    full?: boolean;
 };
 
 export function describeVerification(v: Verification) {
@@ -48,7 +49,7 @@ export function describeVerification(v: Verification) {
 export async function* develop(options: Options): AsyncGenerator<string, {result: Verification; answer: string}> {
     const {agent, check, task} = options;
     const root = getWorkspaceRoot();
-    const plan = projectCheck();
+    const plan = projectCheck(root, options.full);
     const result: Verification = {status:'unverified', command:plan?.command, attempts:[], repairs:0, reason:''};
     const finish = (status:Verification['status'], reason:string, answer = '') =>
         ({result: {...result, status, reason}, answer});
@@ -122,10 +123,11 @@ export async function* develop(options: Options): AsyncGenerator<string, {result
             let failure: Awaited<ReturnType<typeof check>> | undefined;
             // Every new patch must pass the whole sequence again, including
             // the project check if it was the acceptance stage that failed.
-            for (const acceptance of plan.acceptance ? [false,true] : [false]) {
+            for (const [index, command] of plan.commands.entries()) {
                 yield '\n[ROUTING]: Auto-running verification via QualityAgent...\n';
+                if (options.full) yield 'Check ' + (index + 1) + '/' + plan.commands.length + ' · ' + command + '\n';
                 const stop = timingFor(options.signal)?.begin('tools');
-                const run = await check(plan,confirm,signal,acceptance).finally(()=>stop?.());
+                const run = await check(plan,confirm,signal,index).finally(()=>stop?.());
                 const {attempt} = run;
                 result.command = attempt.command;
                 result.attempts.push(attempt);
@@ -136,8 +138,8 @@ export async function* develop(options: Options): AsyncGenerator<string, {result
                     return finish('unverified', 'A recorded edit changed during the check or could not be validated.');
                 if (attempt.exitCode !== 0) { failure = run; break; }
             }
-            if (!failure) return finish('passed', plan.acceptance
-                ? 'Both project and acceptance commands exited successfully. Review the diff against the requested behavior.'
+            if (!failure) return finish('passed', plan.commands.length > 1
+                ? 'All configured checks exited successfully. Review the diff against the requested behavior.'
                 : 'The project command exited successfully. Review the diff against the requested behavior.',answer);
 
             const {attempt,diagnostic} = failure;

@@ -192,3 +192,14 @@ test('command approval, cancellation and timeout cannot become passing results',
   assert.match(timeout.attempt.reason,/timed out/);
   assert.ok(timeout.attempt.elapsedMs<15000);
 });
+
+test('full coding mode restarts the entire sequence when only the build fails', async () => {
+  const run = await engineeringCase('full', {full:true});
+  assert.equal(run.code, 0);
+  assert.equal(run.accepted, true);
+  const commands = ['npm run typecheck','npm run lint','npm test','npm run build'];
+  assert.deepEqual(run.result.attempts.map(step => step.command), [...commands, ...commands]);
+  assert.deepEqual(run.result.attempts.map(step => step.exitCode), [0,0,0,1,0,0,0,0]);
+  assert.equal(run.result.repairs, 1);
+  assert.doesNotMatch(run.requests[0].messages.at(-1).content, /--full/);
+});

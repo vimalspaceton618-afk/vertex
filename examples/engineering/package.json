@@ -1,0 +1,8 @@
+{
+  "name": "vertex-pagination-example",
+  "private": true,
+  "scripts": {
+    "test": "node test.cjs",
+    "test:acceptance": "node acceptance.cjs"
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "vertex-cli",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Terminal-native agentic cybersecurity and developer CLI",
   "main": "dist/cli.js",
   "bin": {
@@ -9,6 +9,7 @@
   "scripts": {
     "build": "node scripts/local.mjs build",
     "start": "node scripts/local.mjs start",
+    "build:engineering": "npm run build && node scripts/pack-engineering.mjs",
     "check:build": "node scripts/local.mjs check",
     "bench:latency": "node scripts/bench-latency.mjs",
     "test": "npm run build && node --test test/*.test.mjs && node --test test/ux-regression.test.mjs",
@@ -36,6 +37,7 @@
     "@types/ink-spinner": "^3.0.5",
     "chalk": "^5.6.2",
     "commander": "^14.0.3",
+    "diff": "^9.0.0",
     "dockerode": "^5.0.1",
     "dotenv": "^18.0.10",
     "ink": "^7.0.0",
@@ -55,6 +57,8 @@
   },
   "files": [
     "dist/**",
+    "docs/engineering.md",
+    "examples/engineering/**",
     "scripts/build-info.mjs",
     "scripts/local.mjs",
     "README.md"
