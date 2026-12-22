@@ -16,7 +16,8 @@
   "devDependencies": {
     "electron": "45.4.1",
     "@electron-forge/cli": "8.0.1",
-    "@electron-forge/maker-squirrel": "8.0.1"
+    "@electron-forge/maker-squirrel": "8.0.1",
+    "plist": "file:tools/plist-compat"
   },
   "config": {
     "forge": {
@@ -33,6 +34,7 @@
   "overrides": {
     "node-gyp": {
       "tar": "8.1.0"
-    }
+    },
+    "plist": "$plist"
   }
 }
