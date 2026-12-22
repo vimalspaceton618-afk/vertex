@@ -29,7 +29,7 @@ export function sourcePath(value: unknown): string {
     }
     const path = value.replace(/\\/g, '/').replace(/^\.\//, '');
     if (path.split('/').some(part => !part || part.startsWith('.') || /[. ]$/.test(part) ||
-        /^(?:node_modules|vendor|dist|target|build|coverage|out|secrets?|credentials?|__pycache__)$/i.test(part))) {
+        /^(?:node_modules|vendor|dist|target|build|coverage|out|(?:secrets?|credentials?)(?:\..*)?|__pycache__)$/i.test(part))) {
         throw new Error('Hidden, generated, dependency and parent paths are excluded.');
     }
     return path;
@@ -43,6 +43,9 @@ export function readRegular(file: string, limit: number) {
         throw new Error('Expected an unlinked regular file within the size limit.');
     const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
+        const opened = fstatSync(fd, {bigint:true});
+        if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.nlink !== 1n)
+            throw new Error('File changed while opening.');
         const bytes = Buffer.alloc(Number(before.size));
         let offset = 0;
         while (offset < bytes.length) {

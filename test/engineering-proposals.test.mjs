@@ -121,7 +121,7 @@ test('patch edits are unique, non-overlapping, scoped, bounded and preserve CRLF
   assert.throws(() => patch([{path,find:'b = 3',replace:'x'}, {path,find:'3',replace:'2'}]), /Overlapping/);
   assert.throws(() => patch([{path:'outside.cjs',find:'x',replace:'y'}]), /unselected/);
   assert.throws(() => patch([{path,find:'3;',replace:'a'.repeat(131072)}]), /size limit/);
-  for (const name of ['../outside.js', '.env', '.git/config', 'src/../../escape.js', 'node_modules/a.js', 'C:\\a.js', '/tmp/a.js']) {
+  for (const name of ['../outside.js', '.env', '.git/config', 'secret.js', 'src/credentials.ts', 'src/../../escape.js', 'node_modules/a.js', 'C:\\a.js', '/tmp/a.js']) {
     assert.throws(() => parseEdits(JSON.stringify({edits:[{...edits[0], path:name}]})));
   }
   for (const replace of ['\u0000','\x1b[2J','\u202eabc', '\ud800']) {
@@ -140,6 +140,8 @@ test('both trial environments omit credentials and private state and use indepen
   const {root, file, write, read, patch} = setup(t);
   mkdirSync(file('node_modules/example'), {recursive:true});
   write('node_modules/example/index.js', 'module.exports = "original";');
+  write('node_modules/example/secret.js', 'module.exports = 42;');
+  write('node_modules/example/secret.json', '{}');
   write('.env', 'PRIVATE_VALUE=do-not-share');
   write('.npmrc', 'registry=https://invalid.example/');
   mkdirSync(file('.vertex'));
@@ -149,6 +151,7 @@ test('both trial environments omit credentials and private state and use indepen
     'if ([".env",".npmrc",".vertex"].some(f => fs.existsSync(f))) process.exit(8);',
     'if (process.env.OPENAI_API_KEY || process.env.LOCAL_API_KEY || process.env.VERTEX_WORKSPACE_ROOT) process.exit(9);',
     'if (require("example") !== "original") process.exit(10);',
+    'if (require("example/secret.js") !== 42 || fs.existsSync("node_modules/example/secret.json")) process.exit(11);',
     'fs.writeFileSync("node_modules/example/index.js","changed");',
     'console.log("diagnostic-canary");',
     read('test.cjs')

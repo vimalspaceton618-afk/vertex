@@ -2,6 +2,7 @@
 import type { Verification } from './core/agent/project-check.js';
 import { once } from 'node:events';
 import { Command } from 'commander';
+import { registerEngineering } from './engineering/commands.js';
 import { APP_VERSION } from './version.js';
 import { TurnTimer } from './core/turn-timing.js';
 import { ConfigManager } from './core/config.js';
@@ -58,29 +59,7 @@ program.command('doctor')
     if (!report.ok) process.exitCode = 1;
   });
 
-program.command('verify')
-  .description('Run the project checks locally without a model. Use --yes for a trusted project in CI.')
-  .option('--plan', 'Show selected checks without executing them')
-  .option('--full', 'Include available npm typecheck, lint and build scripts')
-  .action(async (commandOptions) => {
-    commandHandled = true;
-    const { runVerifyCli } = await import('./engineering/cli.js');
-    await runVerifyCli(program.opts(), approvalTerminal, commandOptions);
-  });
-
-program.command('propose')
-  .description('Preview a focused patch. Compare project checks in two copies before applying by reviewed ID.')
-  .argument('[task]', 'Coding task for the selected files')
-  .option('--file <path>', 'Select one source or test file. Repeat to add more.', (path, files: string[]) => [...files, path], [])
-  .option('--from <file>', 'Read a workspace JSON proposal without a model')
-  .option('--full', 'Include available npm typecheck, lint and build scripts')
-  .option('--check', 'Execute project checks on current and proposed copies')
-  .option('--apply <id>', 'Recheck and apply this exact reviewed ID with --from')
-  .action(async (task, options) => {
-    commandHandled = true;
-    const { runProposalCli } = await import('./engineering/cli.js');
-    await runProposalCli(program.opts(), approvalTerminal, {...options, task});
-  });
+registerEngineering(program, approvalTerminal, () => { commandHandled = true; });
 
 program.command('review')
   .description('Show staged and unstaged Git changes without modifying the repository')

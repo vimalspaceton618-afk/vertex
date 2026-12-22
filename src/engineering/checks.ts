@@ -6,6 +6,7 @@ export type Interaction = {
     signal: AbortSignal;
     confirm: (question: string) => Promise<boolean>;
     progress?: (message: string) => void;
+    diagnostic?: (message: string) => void;
 };
 
 export type CheckReport = {
@@ -33,7 +34,7 @@ export async function runChecks(plan: Plan, io: Interaction, options: {
     for (const [index, command] of plan.commands.entries()) {
         if (io.signal.aborted) return finish('cancelled', 'Verification cancelled.');
         io.progress?.([options.label, (index + 1) + '/' + plan.commands.length, command].filter(Boolean).join(' · '));
-        const { attempt } = await runProjectCheck(plan, io.confirm, io.signal, index, {
+        const { attempt, diagnostic } = await runProjectCheck(plan, io.confirm, io.signal, index, {
             root: plan.root, standalone: true, env: options.env, guard: options.guard
         });
         report.attempts.push(attempt);
@@ -41,7 +42,10 @@ export async function runChecks(plan: Plan, io: Interaction, options: {
         if (attempt.reason || attempt.exitCode === null)
             return finish('unverified', attempt.reason || 'The command did not finish.');
         if (options.guard && !options.guard()) return finish('unverified', 'Check inputs changed during execution.');
-        if (attempt.exitCode !== 0) return finish('failed', command + ' exited ' + attempt.exitCode + '.');
+        if (attempt.exitCode !== 0) {
+            if (diagnostic) io.diagnostic?.([options.label, command, diagnostic].filter(Boolean).join('\n'));
+            return finish('failed', command + ' exited ' + attempt.exitCode + '.');
+        }
     }
     return finish('passed', 'All planned commands exited successfully.');
 }

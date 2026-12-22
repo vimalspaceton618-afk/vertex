@@ -21,6 +21,7 @@ function project(t) {
   write('package.json', JSON.stringify({name: 'checks', scripts}));
   write('run.cjs', [
     'require("fs").appendFileSync("events", process.env.npm_lifecycle_event + "\\n");',
+    'console.log("diagnostic text");',
     'console.log("AGENT_SECRET=do-not-print");',
     'if (process.env.npm_lifecycle_event === process.env.FAIL_STAGE) process.exit(9);'
   ].join('\n'));
@@ -33,7 +34,7 @@ function project(t) {
     });
     assert.ifError(child.error);
     assert.doesNotMatch(child.stdout + child.stderr, /do-not-print/);
-    return {code:child.status, output:JSON.parse(child.stdout)};
+    return {code:child.status, output:JSON.parse(child.stdout), stderr:child.stderr};
   };
   return {home, root, write, run};
 }
@@ -97,4 +98,15 @@ test('a substituted plan or manifest and cancellation stop the checker before st
   assert.equal(result.status, 'unverified');
   assert.match(result.reason, /manifest/);
   assert.equal(existsSync(join(root, 'events')), false);
+});
+
+test('diagnostics are opt-in, masked and kept separate from JSON', t => {
+  const {run} = project(t);
+  const env = {FAIL_STAGE:'test'};
+  assert.doesNotMatch(run(['--yes'], env).stderr, /diagnostic text/);
+  const details = run(['--yes', '--details'], env);
+  assert.match(details.stderr, /diagnostic text/);
+  assert.match(details.stderr, /redacted/);
+  assert.equal(details.output.status, 'failed');
+  assert.doesNotMatch(JSON.stringify(details.output), /diagnostic text/);
 });

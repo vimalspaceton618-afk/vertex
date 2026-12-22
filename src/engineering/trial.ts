@@ -28,7 +28,7 @@ async function snapshot(root: string, signal: AbortSignal, copies?: Copies) {
     if (realpathSync(root) !== root) throw new Error('The project root changed.');
     const original = createHash('sha256');
     const proposed = createHash('sha256');
-    let entries = 0, bytes = 0;
+    let entries = 0, bytes = 0, matched = 0;
     const pending = [''];
     while (pending.length) {
         const dir = pending.pop()!;
@@ -40,7 +40,9 @@ async function snapshot(root: string, signal: AbortSignal, copies?: Copies) {
             if (entries > maxEntries) throw new Error('Project preview exceeds 50,000 entries.');
             const path = dir ? dir + '/' + name : name;
             const dependency = path.split('/').includes('node_modules');
-            if (privateName.test(name) || name === '.git' || name === '.cache' ||
+            // Installed packages can require modules such as dockerode/lib/secret.js.
+            const packageModule = dependency && /^(?:secrets?|credentials?)\.[cm]?js$/i.test(name);
+            if ((privateName.test(name) && !packageModule) || name === '.git' || name === '.cache' ||
                 (!dependency && (generated.test(name) || /\.(?:log|tsbuildinfo|pyc)$/i.test(name)))) continue;
             if (!copies && dependency) continue;
             const file = join(root, path);
@@ -73,6 +75,7 @@ async function snapshot(root: string, signal: AbortSignal, copies?: Copies) {
             if (bytes > maxBytes) throw new Error('Project preview exceeds 512 MiB.');
             const input = readRegular(file, 32 * 1024 * 1024);
             const replacement = copies?.edits.get(path);
+            if (replacement !== undefined) matched++;
             const edited = replacement === undefined ? input.bytes : Buffer.from(replacement);
             if (!dependency) {
                 original.update(JSON.stringify([path,input.mode,input.bytes.length])).update(input.bytes);
@@ -89,6 +92,8 @@ async function snapshot(root: string, signal: AbortSignal, copies?: Copies) {
             }
         }
     }
+    if (copies && matched !== copies.edits.size)
+        throw new Error('The temporary copy did not include every proposed edit.');
     return {before:original.digest('hex'), after:proposed.digest('hex')};
 }
 

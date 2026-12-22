@@ -4,7 +4,7 @@ import { ConfigManager } from '../core/config.js';
 import { safeText } from '../defense/storage.js';
 import { formatChecks, verifyProject, type Interaction } from './checks.js';
 
-type Flags = { json?: boolean; yes?: boolean; daemon?: boolean; run?: string };
+type Flags = { details?: boolean; json?: boolean; yes?: boolean; daemon?: boolean; run?: string };
 type Output = { status: string };
 
 async function interactiveCommand<T extends Output>(flags: Flags, terminal: boolean,
@@ -38,7 +38,8 @@ async function interactiveCommand<T extends Output>(flags: Flags, terminal: bool
         // A project file cannot redirect these explicit CLI operations to a different checkout.
         process.env.VERTEX_WORKSPACE_ROOT = process.cwd();
         const progress = terminal && !flags.yes ? (text: string) => { process.stderr.write(safeText(text) + '\n'); } : undefined;
-        const result = await execute({signal, confirm, progress});
+        const diagnostic = flags.details ? (text: string) => { process.stderr.write(safeText(text) + '\n'); } : undefined;
+        const result = await execute({signal, confirm, progress, diagnostic});
         write(result, render(result));
         if (signal.aborted || result.status === 'cancelled') process.exitCode = 130;
         else if (!['planned', 'proposed', 'passed', 'applied'].includes(result.status)) process.exitCode = 2;
