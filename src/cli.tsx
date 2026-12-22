@@ -68,6 +68,20 @@ program.command('verify')
     await runVerifyCli(program.opts(), approvalTerminal, commandOptions);
   });
 
+program.command('propose')
+  .description('Preview a focused patch. Compare project checks in two copies before applying by reviewed ID.')
+  .argument('[task]', 'Coding task for the selected files')
+  .option('--file <path>', 'Select one source or test file. Repeat to add more.', (path, files: string[]) => [...files, path], [])
+  .option('--from <file>', 'Read a workspace JSON proposal without a model')
+  .option('--full', 'Include available npm typecheck, lint and build scripts')
+  .option('--check', 'Execute project checks on current and proposed copies')
+  .option('--apply <id>', 'Recheck and apply this exact reviewed ID with --from')
+  .action(async (task, options) => {
+    commandHandled = true;
+    const { runProposalCli } = await import('./engineering/cli.js');
+    await runProposalCli(program.opts(), approvalTerminal, {...options, task});
+  });
+
 program.command('review')
   .description('Show staged and unstaged Git changes without modifying the repository')
   .argument('[directory]', 'Repository root', process.cwd())
@@ -189,8 +203,8 @@ if (process.argv.length > 2) {
 }
 const options = program.opts();
 
-if (!commandHandled && /^\s*\/(defend|horizon|verify)(?:\s|$)/i.test(options.run ?? '')) {
-  process.stderr.write('Use the dedicated vertex defend, vertex horizon or vertex verify command.\n');
+if (!commandHandled && /^\s*\/(defend|horizon|verify|propose|apply)(?:\s|$)/i.test(options.run ?? '')) {
+  process.stderr.write('Use the dedicated vertex defend, vertex horizon, vertex verify or vertex propose command.\n');
   process.exitCode = 1;
   commandHandled = true;
 }

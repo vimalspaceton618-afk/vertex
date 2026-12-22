@@ -1,3 +1,4 @@
+import type { ProposalOptions } from './proposal.js';
 import { createInterface } from 'node:readline/promises';
 import { ConfigManager } from '../core/config.js';
 import { safeText } from '../defense/storage.js';
@@ -7,7 +8,7 @@ type Flags = { json?: boolean; yes?: boolean; daemon?: boolean; run?: string };
 type Output = { status: string };
 
 async function interactiveCommand<T extends Output>(flags: Flags, terminal: boolean,
-    execute: (io: Interaction) => Promise<T>, render: (result: T) => string) {
+    execute: (io: Interaction) => Promise<T>, render: (result: T) => string, model = false) {
     const controller = new AbortController();
     const { signal } = controller;
     const interrupt = () => controller.abort();
@@ -33,12 +34,14 @@ async function interactiveCommand<T extends Output>(flags: Flags, terminal: bool
     };
     try {
         if (flags.daemon || flags.run !== undefined) throw new Error('Omit --daemon and --run for project commands.');
-        ConfigManager.init({ readOnly: true, checksOnly: true });
-        const progress = terminal && !flags.json ? (text: string) => { process.stderr.write(safeText(text) + '\n'); } : undefined;
+        ConfigManager.init({ readOnly: true, checksOnly: !model });
+        // A project file cannot redirect these explicit CLI operations to a different checkout.
+        process.env.VERTEX_WORKSPACE_ROOT = process.cwd();
+        const progress = terminal && !flags.yes ? (text: string) => { process.stderr.write(safeText(text) + '\n'); } : undefined;
         const result = await execute({signal, confirm, progress});
         write(result, render(result));
         if (signal.aborted || result.status === 'cancelled') process.exitCode = 130;
-        else if (!['planned', 'passed', 'applied'].includes(result.status)) process.exitCode = 2;
+        else if (!['planned', 'proposed', 'passed', 'applied'].includes(result.status)) process.exitCode = 2;
     } catch (error) {
         const reason = signal.aborted ? 'Interrupted.' : error instanceof Error ? safeText(error.message) : 'Project operation failed.';
         const result = {status: signal.aborted ? 'cancelled' : 'error', reason};
@@ -52,4 +55,9 @@ async function interactiveCommand<T extends Output>(flags: Flags, terminal: bool
 
 export function runVerifyCli(flags: Flags, terminal: boolean, options: { plan?: boolean; full?: boolean }) {
     return interactiveCommand(flags, terminal, io => verifyProject(io, options), formatChecks);
+}
+
+export async function runProposalCli(flags: Flags, terminal: boolean, options: ProposalOptions) {
+    const { runProposal, formatProposal } = await import('./proposal.js');
+    return interactiveCommand(flags, terminal, io => runProposal(options, io), formatProposal, !options.from);
 }

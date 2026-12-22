@@ -15,6 +15,7 @@ import os from 'os';
 import { preparePromptRuntime } from './core/agent/prompt-runtime.js';
 import { offlineMode } from './core/provider-policy.js';
 import { TurnTimer, timingLines } from './core/turn-timing.js';
+import type { ProposalSession } from './engineering/session.js';
 import type { AgentManager } from './core/agent/AgentManager.js';
 import { isEvidenceOnlyTriage } from './core/agent/evidence-only-triage.js';
 import { daemonAvailable, serializeDaemonPrompt } from './core/daemon-payload.js';
@@ -106,7 +107,9 @@ const COMMANDS = [
   { name: '/summarize-url', desc: 'Summarize a URL: /summarize-url <url>' },
   { name: '/screenshot-url', desc: 'Save a URL screenshot' },
   { name: '/code', desc: 'Edit, test and repair. Add --full for npm typecheck, lint and build' },
-  { name: '/verify', desc: 'Run local checks without a model. Use --plan to preview or --full for more checks' },
+  { name: '/propose', desc: 'Preview changes to attached files or use --from edits.json' },
+  { name: '/verify', desc: 'Run checks, preview with --plan, or compare a proposal by ID' },
+  { name: '/apply', desc: 'Apply a checked proposal by ID after approval' },
   { name: '/goal', desc: 'Run a bounded autonomous goal: /goal <task>' },
   { name: '/schedule', desc: 'Schedule a command: /schedule <...>' },
   { name: '/grill-me', desc: 'Interview to clarify task requirements' },
@@ -279,6 +282,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
     orchestratorRef.current = instance;
     return instance;
   };
+  const proposalSession = useRef<ProposalSession | undefined>(undefined);
   const currentAbortController = useRef<AbortController | null>(null);
   const activeAssistantId = useRef<string | undefined>(undefined);
   const lastTiming = useRef<TurnTiming | undefined>(undefined);
@@ -323,7 +327,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
   };
 
   const pushPromptHistory = (query: string) => {
-    if (/^\s*\/(?:defend|horizon)(?:\s|$)/i.test(query)) return;
+    if (/^\s*\/(?:defend|horizon|propose|apply)(?:\s|$)/i.test(query)) return;
     setPromptHistory((previous) => {
       const withoutDuplicateTail = previous[previous.length - 1] === query ? previous.slice(0, -1) : previous;
       return [...withoutDuplicateTail, query].slice(-80);
@@ -543,6 +547,24 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
             throw new Error('A real interactive terminal is required for approval.');
           return requestConfirmation(message, signal);
         } });
+      }, true);
+      return;
+    }
+    const [projectCommand, argument] = query.toLowerCase().split(/\s+/, 2);
+    if (projectCommand === '/propose' || projectCommand === '/apply' ||
+        (projectCommand === '/verify' && argument && !argument.startsWith('-'))) {
+      const paths = attachments.map(item => item.path);
+      runImmediateTask(query, async (signal, progress) => {
+        const { ProposalSession } = await import('./engineering/session.js');
+        proposalSession.current ??= new ProposalSession();
+        const result = await proposalSession.current.handle(query, paths, {
+          signal, progress, confirm: message => requestConfirmation(message, signal)
+        });
+        if (typeof result !== 'string' && 'usedFiles' in result && result.usedFiles && !signal.aborted) {
+          setAttachments([]);
+          setAttachmentNotice('');
+        }
+        return result;
       }, true);
       return;
     }
@@ -843,7 +865,7 @@ function VertexSession({ theme, setTheme, firstRun, reset, onClear }: {
       const seconds = parseInt(timeArg);
 
       setPromptValue('');
-      if (/^\s*\/(?:defend|horizon|verify)(?:\s|$)/i.test(cmdToRun)) {
+      if (/^\s*\/(?:defend|horizon|verify|propose|apply)(?:\s|$)/i.test(cmdToRun)) {
         appendTurn('/schedule', 'Run this command directly. It cannot be scheduled.');
         return;
       }
