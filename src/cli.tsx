@@ -2,6 +2,7 @@
 import type { Verification } from './core/agent/project-check.js';
 import { once } from 'node:events';
 import { Command } from 'commander';
+import { registerEngineering } from './engineering/commands.js';
 import { APP_VERSION } from './version.js';
 import { TurnTimer } from './core/turn-timing.js';
 import { ConfigManager } from './core/config.js';
@@ -57,6 +58,8 @@ program.command('doctor')
       : `${formatDiagnosticReport(report)}\n`);
     if (!report.ok) process.exitCode = 1;
   });
+
+registerEngineering(program, approvalTerminal, () => { commandHandled = true; });
 
 program.command('review')
   .description('Show staged and unstaged Git changes without modifying the repository')
@@ -179,8 +182,8 @@ if (process.argv.length > 2) {
 }
 const options = program.opts();
 
-if (!commandHandled && /^\s*\/(defend|horizon)(?:\s|$)/i.test(options.run ?? '')) {
-  process.stderr.write('Use the dedicated vertex defend or vertex horizon command.\n');
+if (!commandHandled && /^\s*\/(defend|horizon|verify|propose|apply)(?:\s|$)/i.test(options.run ?? '')) {
+  process.stderr.write('Use the dedicated vertex defend, vertex horizon, vertex verify or vertex propose command.\n');
   process.exitCode = 1;
   commandHandled = true;
 }

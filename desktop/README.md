@@ -20,6 +20,8 @@ This is recovery across multiple individually atomic file replacements, not an a
 
 ## Development
 
+Electron Forge 8 loads a default export from `plist` through its packaging dependencies. The dev-only adapter in `tools/plist-compat` exposes the patched parser’s named XML functions as that default. Remove the override and adapter together when Electron Packager, Universal and OSX Sign support named imports. Check `npm ls plist plist-modern` and `npm run make` in the desktop directory when updating Forge.
+
 From the repository root: `npm ci`, then copy `dist/workspace-review.cjs` to `desktop/workspace-review.cjs`. In `desktop`, run `npm install` and `npm start`.
 
 Dependency-free desktop regression checks:

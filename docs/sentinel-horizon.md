@@ -279,7 +279,7 @@ The case begins with 256 requests by default. Older cases without a counter star
 
 Configure an explicit model using [Vertex provider settings](../README.md#configuration). Horizon uses a non-streaming Chat Completions endpoint. Check the displayed destination, model, amount of data and request limit. A request can consume credits. Each batch needs approval and can include the goal and previous case notes. Use a separate case for unrelated incidents.
 
-- For `local` or `offline`, set `LOCAL_MODEL` and a loopback `LOCAL_BASE_URL`. Horizon has no cloud fallback. This restriction applies to Horizon only.
+- For `local` or `offline`, set `LOCAL_MODEL` and a loopback `LOCAL_BASE_URL`. Horizon has no cloud fallback. In `local` mode this restriction is specific to Horizon. In `offline` mode the main agent router also requires loopback.
 - For `cloud`, set `AI_MODEL` and `OPENAI_API_KEY`. Custom remote endpoints must use HTTPS. Redirects are refused.
 - If a routing map is set, Horizon requires a single matching `SentinelAgent` or wildcard route. Hybrid routing is unsupported. Restore the original endpoint and model to resume an existing case.
 - A local service can forward information elsewhere. Check your service and network policy before working with company records.

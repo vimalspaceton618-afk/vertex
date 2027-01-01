@@ -1,15 +1,13 @@
 import OpenAI from 'openai';
-import * as dotenv from 'dotenv';
+import { offlineClientOptions, offlineMode, offlineProvider } from '../provider-policy.js';
 import type { Tool } from '../../tools/Tool.js';
 import { ToolRegistry } from '../../tools/registry.js';
-import { Message } from '../llm.js';
+import type { Message } from '../llm.js';
 import { getPluginManager } from '../../plugins/index.js';
 import { timingFor } from '../turn-timing.js';
 import { promptClock } from './prompt-runtime.js';
 import { providerRetry } from './provider-retry.js';
 import { createPublicAnswer } from './public-answer.js';
-
-dotenv.config();
 
 function resolveModelForAgent(agentName: string): string {
     if (agentName === 'PlanAgent' || agentName === 'ExploreAgent') {
@@ -47,13 +45,14 @@ function formatProviderFailure(candidate: BrainCandidate, error: any): string {
 }
 
 const clientCache = new Map<string, OpenAI>();
-function getClientFor(baseURL: string | undefined, apiKey: string): OpenAI {
-    const cacheKey = `${baseURL || 'default'}::${apiKey || 'dummy-key'}`;
+function getClientFor(baseURL: string | undefined, apiKey: string, offline: boolean): OpenAI {
+    const cacheKey = JSON.stringify([baseURL, apiKey, offline]);
     const existing = clientCache.get(cacheKey);
     if (existing) return existing;
     const client = new OpenAI({
         apiKey: apiKey || 'dummy-key',
         baseURL,
+        ...(offline && offlineClientOptions),
         // Vertex owns fallback, retry timing and cancellation for this request.
         maxRetries: 0
     });
@@ -72,7 +71,10 @@ function resolveLocalModelForAgent(agentName: string): string {
 }
 
 function getBrainCandidates(agentName: string): BrainCandidate[] {
-    const mode = (process.env.BRAIN_MODE || 'cloud').toLowerCase();
+    const mode = (process.env.BRAIN_MODE || 'cloud').trim().toLowerCase();
+    if (offlineMode(mode)) return [offlineProvider(agentName)];
+    if (!['cloud', 'local', 'hybrid'].includes(mode))
+        throw new Error('Unknown BRAIN_MODE. Choose cloud, local, hybrid or offline.');
     const cloud: BrainCandidate = {
         provider: 'cloud',
         model: resolveModelForAgent(agentName),
@@ -304,6 +306,7 @@ export abstract class BaseAgent {
         const deadline = AbortSignal.timeout(Math.ceil(maxDurationMs));
         const providerSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
         // Scope failures to this turn. Other conversations keep their own routing.
+        const offline = offlineMode();
         const routes = getBrainCandidates(this.name).map(candidate => ({
             candidate, attempts: 0, readyAt: 0, failure: '', retry: undefined as ReturnType<typeof providerRetry>
         }));
@@ -362,7 +365,7 @@ export abstract class BaseAgent {
                 route.attempts++;
                 let receivedDelta = false;
                 try {
-                    const client = getClientFor(candidate.baseURL, candidate.apiKey);
+                    const client = getClientFor(candidate.baseURL, candidate.apiKey, offline);
                     timing?.request();
                     const stream = await client.chat.completions.create({
                         model: candidate.model,
@@ -414,7 +417,7 @@ export abstract class BaseAgent {
                     streamSuccess = true;
                 } catch (error: any) {
                     if (providerSignal.aborted) break;
-                    route.failure = formatProviderFailure(candidate, error);
+                    route.failure = offline ? '[local] Local model request failed. Cloud fallback is disabled.' : formatProviderFailure(candidate, error);
                     // Never replay a partially delivered answer or execute a partial tool call.
                     if (receivedDelta) {
                         interruptedStream = true;
@@ -422,7 +425,7 @@ export abstract class BaseAgent {
                     }
                     route.retry = providerRetry(error, route.attempts);
                     route.readyAt = performance.now() + (route.retry?.delayMs ?? 0);
-                    if (route.attempts === 1) yield `\n[${this.name} BRAIN FALLBACK]: ${route.failure}\n`;
+                    if (route.attempts === 1 && !offline) yield `\n[${this.name} BRAIN FALLBACK]: ${route.failure}\n`;
                 }
             }
 

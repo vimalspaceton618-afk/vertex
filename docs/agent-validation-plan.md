@@ -44,6 +44,10 @@ Report these separately:
 
 Run at least 5 repetitions per deterministic scenario and more for stochastic model tasks. Preserve raw, redacted logs and the exact benchmark inputs. Do not tune against the held-out test set.
 
+## Reviewed changes in 3.1
+
+Use the [engineering walkthrough](engineering.md) to replay the two-file example. The local JSON path exercises the same preview, comparison and application code as a model proposal. Run `node --test test/engineering-proposals.test.mjs test/project-verify.test.mjs test/verified-development.test.mjs` after building to check partial repairs, stale IDs, cancellation, rollback and full-plan retries. The earlier measurements below cover the direct coding workflow.
+
 ## Verified coding replay
 
 Run from the repository root with dependencies installed.

@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { offlineMode } from './provider-policy.js';
 import { execSync } from 'child_process';
 
 export type HealthStatus = {
@@ -88,12 +89,12 @@ export function collectHealthStatus(): HealthStatus {
       code: process.env.AI_MODEL_CODE || '(inherits)'
     },
     localModelRouting: {
-      base: process.env.LOCAL_MODEL || '(fallback to cloud model)',
+      base: process.env.LOCAL_MODEL || (offlineMode() ? '(unset)' : '(inherits model name)'),
       plan: process.env.LOCAL_MODEL_PLAN || '(inherits)',
       code: process.env.LOCAL_MODEL_CODE || '(inherits)'
     },
     brainRoutingMapConfigured: Boolean((process.env.BRAIN_ROUTING_MAP || '').trim()),
-    brainRoutingMapPreview: (process.env.BRAIN_ROUTING_MAP || '').trim() || '(not configured)',
+    brainRoutingMapPreview: offlineMode() ? 'Ignored for offline agents' : process.env.BRAIN_ROUTING_MAP?.trim() ? '(configured)' : '(not configured)',
     hybridRoutingPolicy: 'Plan/Explore=local-first, Developer/Browser/DevOps=cloud-first, others=local-first',
     shellPolicy: {
       timeoutMs: process.env.SHELL_TIMEOUT_MS || '60000',

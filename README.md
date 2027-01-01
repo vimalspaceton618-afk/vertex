@@ -13,6 +13,10 @@
 
 *Recorded with a local demo provider. Your terminal profile controls the background color.*
 
+## New in 3.1.0
+
+**Review a fix before it touches your working files.** Use `vertex propose` to see a multi-file diff, compare the same checks before and after, then apply by review ID. `vertex verify --plan --full` shows the checks without running them. [Try the two-file example](docs/engineering.md) with no model or API key.
+
 ## Quick start
 
 You need **Node.js 22 or newer**, **npm**, and **Git**. Run these commands in a terminal on Windows, macOS, or Linux.
@@ -37,7 +41,7 @@ From the built checkout, package the CLI and install the resulting archive. Use 
 
 ```sh
 npm pack
-npm install --global ./vertex-cli-3.0.0.tgz
+npm install --global ./vertex-cli-3.1.0.tgz
 vertex --version
 ```
 
@@ -68,18 +72,19 @@ Wait for my approval before editing anything.
 | --- | --- |
 | Cloud | Set `BRAIN_MODE=cloud`, `OPENAI_API_KEY`, and `AI_MODEL`. For a custom OpenAI-compatible service, set `OPENAI_BASE_URL` to its API base URL. |
 | Local server | Start an OpenAI-compatible server. Set `BRAIN_MODE=local`, `LOCAL_MODEL`, and `LOCAL_BASE_URL`. The default URL is `http://127.0.0.1:11434/v1`. Set `LOCAL_API_KEY` if required. |
+| Offline model routing | Set `BRAIN_MODE=offline`, `LOCAL_MODEL` and a loopback `LOCAL_BASE_URL`. Use `LOCAL_VISION_MODEL` for a separate vision model. |
 
 Use the exact model ID your provider serves. Restart Vertex after changing settings.
 
 > [!IMPORTANT]
-> **Local routing allows cloud fallback.** The agent router tries local first in `local` mode. The `offline` value in the starter template currently falls through to the cloud-first default. For sensitive work, review the [provider routes](src/core/agent/BaseAgent.ts) and enforce any network restrictions outside Vertex. Browser tools can also make network requests.
+> **Choose `offline` for local-only model requests.** In 3.1, an offline setting in the workspace, environment or saved config takes precedence over cloud routes. The general agent router still allows cloud fallback in `local` mode. Tools and project scripts retain network access. Enforce broader restrictions outside Vertex.
 
 <details>
 <summary>Why is Vertex still using my previous model?</summary>
 
-Vertex loads workspace `.env` values for variables the shell has not already set. It then applies saved settings from `~/.vertexcli/config.json`. On Windows, look in `%USERPROFILE%\.vertexcli\config.json`. The first launch can save provider settings there, including credentials. Keep both files private.
+Vertex loads workspace `.env` values for variables the shell has not already set. It then applies saved settings from `~/.vertexcli/config.json`. On Windows, look in `%USERPROFILE%\.vertexcli\config.json`. Vertex 3.1 creates an empty global configuration on first launch. Existing saved values still apply and may contain credentials from earlier versions. Review both files privately.
 
-Check the saved model and endpoint, then look for a `BRAIN_ROUTING_MAP` or role-specific overrides such as `AI_MODEL_CODE`, `AI_MODEL_PLAN`, `LOCAL_MODEL_CODE`, and `LOCAL_MODEL_PLAN`. An explicit route can override the order selected by `BRAIN_MODE`. See [configuration loading](src/core/config.ts).
+Check the saved model and endpoint, then look for a `BRAIN_ROUTING_MAP` or role-specific overrides such as `AI_MODEL_CODE`, `AI_MODEL_PLAN`, `LOCAL_MODEL_CODE`, and `LOCAL_MODEL_PLAN`. An explicit route can override the order outside offline mode. See [configuration loading](src/core/config.ts).
 
 </details>
 
@@ -184,7 +189,9 @@ Enter these **inside Vertex**. Type `/help` for the full list.
 | --- | --- |
 | Add context | `/attach src/cli.tsx` adds a workspace path to the next prompt. Quote paths with spaces. `/detach` clears pending attachments. |
 | Clarify a task | `/grill-me` asks the agent to interview you with up to three questions, one at a time. |
-| Fix and check code | `/code <task>` sends a task directly to the developer, runs project checks with approval and can retry a failed check after a focused repair. |
+| Preview and apply changes | `/attach` source files and run `/propose <task>`, or use `/propose --from fix.json`. Review the diff, then run `/verify ID` and `/apply ID`. |
+| Run project checks | `/verify --plan --full` lists checks. Remove `--plan` to execute them with approval. No model is required. |
+| Fix and check code | `/code [--full] <task>` sends a task directly to the developer, runs project checks with approval and can retry a failed check after a focused repair. |
 | Set a goal | `/goal <task>` asks the agent to work toward an objective within the configured execution limits. |
 | Check the session | `/health`, `/doctor`, `/scope`, `/mode`. Use `/mode safe` to reduce autonomy for this process. |
 | Search and read sources | `/search <query>`, `/open <url>`, `/summarize-url <url>`, `/screenshot-url <url>` |
@@ -214,7 +221,7 @@ Start Vertex in the project root. Optionally attach the failing test and impleme
 /code Trace the failing test, make the smallest source fix and preserve existing tests and unrelated edits.
 ```
 
-Vertex selects a check before editing. It looks for a root npm test script, Cargo project, Go module or pytest configuration, in that order. For npm, an existing `test:acceptance` script runs separately after `npm test` succeeds. Approve each command only in a trusted workspace. Tests run locally with your environment.
+Vertex selects a check before editing. It looks for a root npm test script, Cargo project, Go module or pytest configuration, in that order. For npm, an existing `test:acceptance` script runs separately after `npm test` succeeds. With `/code --full`, available npm typecheck and lint scripts run before tests and the build runs last. Approve each command only in a trusted workspace. Tests run locally with your environment.
 
 After a failed check, Vertex can request one repair and rerun the full sequence. Repairs can only rewrite eligible source files already edited in this task. The coding model may receive up to 4,000 characters of failure output. Secret masking is best effort. Set `VERTEX_REPAIR_LIMIT=0` before launch to disable repairs or `2` for a second attempt.
 

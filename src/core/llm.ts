@@ -1,17 +1,13 @@
 import OpenAI from 'openai';
-import * as dotenv from 'dotenv';
+import { offlineClientOptions, offlineMode, offlineProvider } from './provider-policy.js';
 import { ToolRegistry } from '../tools/registry.js';
-dotenv.config();
 
-let clientInstance: OpenAI | null = null;
-export function getClient(): OpenAI {
-  if (!clientInstance) {
-    clientInstance = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY || "dummy-key",
-      baseURL: process.env.OPENAI_BASE_URL,
-    });
+export function getClient(agent = 'Orchestrator'): OpenAI {
+  if (offlineMode()) {
+    const { apiKey, baseURL } = offlineProvider(agent);
+    return new OpenAI({ apiKey, baseURL, ...offlineClientOptions, maxRetries: 0 });
   }
-  return clientInstance;
+  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY || 'dummy-key', baseURL: process.env.OPENAI_BASE_URL });
 }
 
 export type Message = {
@@ -44,7 +40,7 @@ export class Orchestrator {
 
             try {
                 const stream = await getClient().chat.completions.create({
-                    model: process.env.AI_MODEL || 'gpt-4o',
+                    model: offlineMode() ? offlineProvider('Orchestrator').model : process.env.AI_MODEL || 'gpt-4o',
                     messages: this.history as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
                     stream: true,
                     tools: this.registry.getToolsSchema() as any

@@ -11,12 +11,14 @@ OPENAI_API_KEY=
 OPENAI_BASE_URL=
 # Optional model name. Leave blank to use the runtime default.
 AI_MODEL=
-# cloud, local, or offline.
+# cloud, hybrid, local (allows cloud fallback) or offline (loopback model only).
 BRAIN_MODE=cloud
-# Local OpenAI-compatible endpoint (for example, Ollama). Used only in local/offline mode.
+# Local OpenAI-compatible endpoint, for example Ollama.
 LOCAL_BASE_URL=http://127.0.0.1:11434/v1
-# Set this when using local/offline mode.
+# Set this for offline mode. Tools and project tests can still access the network.
 LOCAL_MODEL=
+# Optional local model for images. Defaults to LOCAL_MODEL in offline mode.
+LOCAL_VISION_MODEL=
 # Optional workspace restriction. This key is WORKSPACE_ROOT in global config.
 WORKSPACE_ROOT=
 # Subprocess timeout in milliseconds.

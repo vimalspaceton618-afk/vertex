@@ -24,6 +24,20 @@ export const ConversationMessage = memo(function ConversationMessage({ content, 
       const rows = wrapAnsi(display, Math.max(1, width - 2), { hard: true, trim: false }).split('\n');
       if (rows.length > 4) display = [...rows.slice(0, 3), '…'].join('\n');
     }
+    if (role === 'assistant' && /^Proposal [a-f0-9]{24} · /.test(display)) {
+      const lines = display.split('\n');
+      return (
+        <Box marginTop={1} width={width} flexDirection="column">
+          {lines.map((line, i) => {
+            const heading = i === 0 || /^(?:Before|After) · |^Run \//.test(line);
+            const color = heading ? colors.accent :
+              /^(?:--- |\+\+\+ |@@ )/.test(line) ? colors.muted :
+              line.startsWith('+') ? colors.success : line.startsWith('-') ? colors.error : colors.text;
+            return <Text key={i} bold={heading} color={color}>{line || ' '}</Text>;
+          })}
+        </Box>
+      );
+    }
     return (
       <Box marginTop={1} width={width}>
         <Text color={colors.accent}>{prefix}{' '}</Text>

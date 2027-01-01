@@ -30,7 +30,8 @@ async function loadSubagent(agentName: string): Promise<any | undefined> {
 }
 
 class DelegateTaskTool implements Tool {
-    constructor(private readonly direct = false, private readonly report?: (result: Verification) => void) {}
+    constructor(private readonly direct = false, private readonly report?: (result: Verification) => void,
+        private readonly full = false) {}
     name = "delegate_task";
     description = "Delegate a task to a specialized subagent with strict handoff context. Use SentinelAgent for defensive incident triage, malware suspicion, detection, and forensics. Use CyberAgent for local security checks such as file integrity and network auditing.";
     schema = {
@@ -130,7 +131,7 @@ class DelegateTaskTool implements Tool {
                 const QualityAgent = await loadSubagent('QualityAgent');
                 outcome = yield* develop({
                     agent, check: QualityAgent.check, task: handoffPrompt, confirm: requestConfirmation,
-                    signal, maxDurationMs, maxIterations, reportOnly: !verify
+                    signal, maxDurationMs, maxIterations, reportOnly: !verify, full: this.full
                 });
             } catch {
                 // Never give the coordinator a success-shaped tool result after an internal error.
@@ -279,8 +280,10 @@ export class AgentManager extends BaseAgent {
         }
 
         const code = input.trim().match(/^\/code(?:\s+([\s\S]+))?$/i);
-        if (code && !code[1]) {
-            yield 'Usage: /code <coding task>';
+        const full = /^--full(?:\s|$)/i.test(code?.[1] ?? '');
+        const codingTask = full ? code?.[1]?.slice('--full'.length).trim() : code?.[1];
+        if (code && !codingTask) {
+            yield 'Usage: /code [--full] <coding task>';
             return;
         }
         const results: Verification[] = [];
@@ -291,8 +294,8 @@ export class AgentManager extends BaseAgent {
         const directRoute = input.match(/^\[ROUTE_DIRECT:([A-Za-z0-9_]+)\]\s*([\s\S]*)$/);
         if (directRoute || code) {
             const agentName = code ? 'DeveloperAgent' : directRoute![1];
-            const prompt = code ? code[1] : directRoute![2];
-            yield* new DelegateTaskTool(true,report).execute({agentName,prompt}, requestConfirmation, signal);
+            const prompt = code ? codingTask : directRoute![2];
+            yield* new DelegateTaskTool(true,report,full).execute({agentName,prompt}, requestConfirmation, signal);
         } else {
             const memoryBlock = SharedContext.buildMemoryBlock();
             const enrichedInput = memoryBlock

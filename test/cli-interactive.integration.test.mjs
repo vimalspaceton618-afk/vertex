@@ -173,6 +173,8 @@ test('interactive CLI handles commands, repeated clears, multiline drafts and fi
   const safeCommands = [
     ['/health', 'VERTEX Health Check'],
     ['/doctor', 'VERTEX Doctor'],
+    ['/verify --plan', 'No supported root test command'],
+    ['/schedule 10 /verify', 'cannot be scheduled'],
     ['/scope', 'Scope file:'],
     ['/defend', 'sentinel-auth v1'],
     ['/horizon status', 'No Horizon case'],

@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import * as dotenv from 'dotenv';
 import { gitConflicts } from '../../scripts/build-info.mjs';
 import { inspectInstallation } from '../installation.js';
+import { defaultLocalURL, effectiveMode, loopbackURL, offlineProvider } from './provider-policy.js';
 
 export type DiagnosticStatus = 'pass' | 'warn' | 'fail';
 export type DiagnosticItem = { name: string; status: DiagnosticStatus; message: string };
@@ -191,18 +192,36 @@ export function collectDiagnostics(options: DiagnosticOptions = {}): DiagnosticR
     const fromWorkspaceEnv = workspaceEnv[key];
     return typeof fromWorkspaceEnv === 'string' ? fromWorkspaceEnv.trim() : '';
   };
-  const mode = (configured('BRAIN_MODE') || 'cloud').toLowerCase();
-  const localOnly = ['local', 'local_only', 'local-only', 'offline'].includes(mode);
+  const mode = effectiveMode(config?.BRAIN_MODE, env.BRAIN_MODE, workspaceEnv.BRAIN_MODE);
+  const offline = mode === 'offline';
   const apiKeyConfigured = Boolean(configured('OPENAI_API_KEY'));
   const localModelConfigured = Boolean(configured('LOCAL_MODEL') || configured('AI_MODEL'));
   const cloudBaseUrl = configured('OPENAI_BASE_URL');
-  const localBaseUrl = configured('LOCAL_BASE_URL');
+  const localBaseUrl = configured('LOCAL_BASE_URL') || defaultLocalURL;
   const cloudEndpointValid = !cloudBaseUrl || isValidHttpUrl(cloudBaseUrl);
-  const localEndpointValid = isValidHttpUrl(localBaseUrl);
+  let localEndpointValid = isValidHttpUrl(localBaseUrl);
+  if (offline) {
+    try { loopbackURL(localBaseUrl); } catch { localEndpointValid = false; }
+  }
 
-  if (localOnly) {
+  if (offline) {
+    try {
+      offlineProvider('AgentManager', {
+        LOCAL_MODEL: configured('LOCAL_MODEL'), LOCAL_MODEL_FAST: configured('LOCAL_MODEL_FAST'),
+        LOCAL_BASE_URL: localBaseUrl
+      });
+      add('Model provider', 'pass', 'Offline model requests use loopback only. Cloud fallback, redirects and daemon forwarding are disabled.');
+    } catch (error) {
+      add('Model provider', 'fail', (error as Error).message);
+    }
+    if (configured('BRAIN_ROUTING_MAP')) {
+      add('Model routing', 'warn', 'Offline agents ignore the routing map. Horizon requires a single matching local route.');
+    }
+  } else if (!['cloud', 'hybrid', 'local'].includes(mode)) {
+    add('Model provider', 'fail', 'Unknown BRAIN_MODE. Choose cloud, local, hybrid or offline.');
+  } else if (mode === 'local') {
     if (localEndpointValid && localModelConfigured) {
-      add('Model provider', 'pass', 'Local mode has a valid HTTP(S) endpoint and a model identifier configured.');
+      add('Model provider', 'pass', 'Local-first routing permits cloud fallback. Use BRAIN_MODE=offline for loopback-only model requests.');
     } else {
       add('Model provider', 'warn', 'Local mode needs a valid HTTP(S) endpoint without embedded credentials and a model identifier.');
     }
@@ -228,11 +247,13 @@ export function collectDiagnostics(options: DiagnosticOptions = {}): DiagnosticR
     if (localEndpointValid) {
       add('Local provider URL', 'pass', 'The configured local provider URL uses HTTP(S) and contains no embedded username/password.');
     } else {
-      add('Local provider URL', 'warn', 'The configured local provider URL is invalid, uses an unsupported scheme, or embeds credentials; review it locally without sharing the URL publicly.');
+      add('Local provider URL', 'warn', 'The local provider URL does not meet the selected mode’s requirements. Review it privately.');
     }
-  } else if (localOnly) {
-    add('Local provider URL', 'warn', 'Local/offline mode is selected but no local provider URL is configured.');
   }
+  if (['OPENAI_API_KEY', 'LOCAL_API_KEY'].some(key => {
+    const value = config?.[key];
+    return typeof value === 'string' && value.trim() && value !== 'local-key';
+  })) add('Saved credentials', 'warn', 'The global config contains provider credentials. Review the file privately before sharing this account across projects.');
 
   if (options.checkGit !== false) {
     if (!checkCommand('git', ['--version'], cwd)) {

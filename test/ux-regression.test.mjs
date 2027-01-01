@@ -40,7 +40,7 @@ test('safe init and doctor are registered as CLI subcommands before application 
 
 
 test('CLI, package metadata, and TUI share one version source', () => {
-  assert.equal(packageJson.version, '3.0.0', 'package release version should match the current CLI release');
+  assert.equal(packageJson.version, '3.1.0', 'package release version should match the current CLI release');
   assert.equal(packageLock.version, packageJson.version, 'lockfile root version should match package.json');
   assert.equal(packageLock.packages[''].version, packageJson.version, 'lockfile root package version should match package.json');
   assert.match(cli, /import \{ APP_VERSION \} from '\.\/version\.js';/);
